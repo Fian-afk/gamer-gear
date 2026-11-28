@@ -1,98 +1,470 @@
 """
 Modul Endpoint REST API Flask untuk GamerGear (app/routes.py).
-Menyediakan endpoint web, estimasi harga ML, rekomendasi laptop,
-analisis sentimen ulasan & klaster, chatbot rule-based, dan komparasi laptop.
+Menyediakan endpoint web, opsi filter, cek kompatibilitas game & rekomendasi upgrade,
+estimasi harga wajar ML, rekomendasi laptop, analisis sentimen ulasan & klaster,
+chatbot rule-based, komparasi laptop, serta panel admin unanswered queries.
 """
 
 import os
 import re
+import json
 import sqlite3
 import joblib
 import pandas as pd
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any, List, Tuple
 from flask import Blueprint, render_template, request, jsonify, current_app
+from rapidfuzz import process, fuzz
 
 from app.services.chatbot_engine import ChatbotEngine, format_rupiah
 
 
-# Blueprint Flask
+# Blueprint Flask GamerGear
 main_bp = Blueprint("main", __name__)
 
-# Lokasi file aman
+# =============================================================================
+# 1. Konfigurasi Path Absolut & Helper Koneksi Resource
+# =============================================================================
+
 BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 DB_PATH = os.path.join(BASE_DIR, "data", "gamergear.db")
-MODEL_PATH = os.path.join(BASE_DIR, "model", "laptop_price_model.pkl")
+GAME_REQ_PATH = os.path.join(BASE_DIR, "data", "game_requirements.json")
 
-# Cache model ML dan mesin Chatbot agar efisien
+# Mendukung folder 'models' maupun 'model'
+PRIMARY_MODEL_PATH = os.path.join(BASE_DIR, "models", "laptop_price_model.pkl")
+SECONDARY_MODEL_PATH = os.path.join(BASE_DIR, "model", "laptop_price_model.pkl")
+MODEL_PATH = PRIMARY_MODEL_PATH if os.path.exists(PRIMARY_MODEL_PATH) else SECONDARY_MODEL_PATH
+
+# Cache resource agar efisien
 _cached_price_model = None
 _cached_chatbot_engine = None
+_cached_game_data = None
 
 
 def get_db_connection() -> sqlite3.Connection:
-    """Membuat koneksi ke database SQLite lokal gamergear.db."""
+    """Membuat koneksi ke database SQLite lokal gamergear.db dengan sqlite3.Row."""
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     return conn
 
 
 def get_price_model():
-    """Memuat model regresi estimasi harga (laptop_price_model.pkl) secara lazy-load."""
+    """
+    Memuat model regresi estimasi harga (laptop_price_model.pkl) menggunakan joblib.load
+    dengan blok try-except sebagai pengaman.
+    """
     global _cached_price_model
     if _cached_price_model is None:
-        if not os.path.exists(MODEL_PATH):
-            raise FileNotFoundError(f"Model file tidak ditemukan di: {MODEL_PATH}")
-        _cached_price_model = joblib.load(MODEL_PATH)
+        try:
+            target_path = PRIMARY_MODEL_PATH if os.path.exists(PRIMARY_MODEL_PATH) else SECONDARY_MODEL_PATH
+            if not os.path.exists(target_path):
+                raise FileNotFoundError(f"Model file tidak ditemukan di {PRIMARY_MODEL_PATH} atau {SECONDARY_MODEL_PATH}")
+            _cached_price_model = joblib.load(target_path)
+        except Exception as e:
+            raise RuntimeError(f"Gagal memuat model laptop_price_model.pkl: {str(e)}")
     return _cached_price_model
 
 
 def get_chatbot_engine() -> ChatbotEngine:
-    """Memuat instance ChatbotEngine secara lazy-load."""
+    """Memuat instance ChatbotEngine dari app/services/chatbot_engine.py."""
     global _cached_chatbot_engine
     if _cached_chatbot_engine is None:
-        _cached_chatbot_engine = ChatbotEngine(db_path=DB_PATH)
+        _cached_chatbot_engine = ChatbotEngine(db_path=DB_PATH, json_path=GAME_REQ_PATH)
     return _cached_chatbot_engine
 
 
+def get_game_requirements_data() -> Dict[str, Any]:
+    """Memuat knowledge base dari data/game_requirements.json dengan caching."""
+    global _cached_game_data
+    if _cached_game_data is None:
+        if not os.path.exists(GAME_REQ_PATH):
+            raise FileNotFoundError(f"File data/game_requirements.json tidak ditemukan di: {GAME_REQ_PATH}")
+        with open(GAME_REQ_PATH, "r", encoding="utf-8") as f:
+            _cached_game_data = json.load(f)
+    return _cached_game_data
+
+
 def parse_budget_input(budget_raw: Any) -> Optional[int]:
-    """Helper untuk mem-parsing input budget angka maupun teks."""
+    """Helper untuk mem-parsing input budget angka maupun teks seperti '15jt', '15.000.000'."""
     if budget_raw is None:
         return None
     if isinstance(budget_raw, (int, float)):
         return int(budget_raw)
 
     text = str(budget_raw).strip()
-    # Gunakan extractor dari chatbot engine untuk mendukung '15 juta', '15jt', '15.000.000'
+    if text.startswith("-"):
+        return -1
+
     engine = get_chatbot_engine()
     budget_parsed = engine.extract_budget(text)
     if budget_parsed is not None:
         return budget_parsed
 
-    # Fallback: hilangkan karakter non-digit
+    try:
+        return int(text)
+    except ValueError:
+        pass
+
     digits_only = re.sub(r"\D", "", text)
-    if digits_only:
+    if digits_only and re.search(r"\d", text):
         return int(digits_only)
     return None
 
 
+def map_component_to_tier(
+    text: Any,
+    comp_type: str,
+    fallback_tier: Optional[float] = None
+) -> int:
+    """
+    Memetakan teks CPU atau GPU ke tier numerik (1-10) berdasarkan game_requirements.json.
+    Jika input berupa angka tier langsung, gunakan angka tersebut.
+    Jika nama komponen tidak cocok persis, gunakan RapidFuzz atau fallback_tier.
+    """
+    if text is None:
+        return int(round(fallback_tier)) if fallback_tier is not None else 1
+
+    # Jika user mengirim angka tier langsung
+    if isinstance(text, (int, float)):
+        return max(1, min(10, int(round(text))))
+    text_str = str(text).strip()
+    if text_str.isdigit():
+        return max(1, min(10, int(text_str)))
+
+    engine = get_chatbot_engine()
+    data = get_game_requirements_data()
+
+    if comp_type.lower() == "cpu":
+        # Coba ekstrak via chatbot engine
+        extracted = engine.extract_cpus(text_str)
+        if extracted and "tier" in extracted[0]:
+            return extracted[0]["tier"]
+
+        # Coba RapidFuzz terhadap kunci cpu_tiers
+        cpu_tiers = data.get("cpu_tiers", {})
+        if cpu_tiers:
+            match = process.extractOne(text_str.lower(), list(cpu_tiers.keys()), scorer=fuzz.partial_ratio)
+            if match and match[1] >= 65:
+                return cpu_tiers[match[0]]
+
+    elif comp_type.lower() == "gpu":
+        # Coba ekstrak via chatbot engine
+        extracted = engine.extract_gpus(text_str)
+        if extracted and "tier" in extracted[0]:
+            return extracted[0]["tier"]
+
+        # Coba RapidFuzz terhadap kunci gpu_tiers
+        gpu_tiers = data.get("gpu_tiers", {})
+        if gpu_tiers:
+            match = process.extractOne(text_str.lower(), list(gpu_tiers.keys()), scorer=fuzz.partial_ratio)
+            if match and match[1] >= 65:
+                return gpu_tiers[match[0]]
+
+    # Fallback ke fallback_tier (misalnya tier_performa laptop) atau default 2
+    if fallback_tier is not None and fallback_tier > 0:
+        return max(1, min(10, int(round(fallback_tier))))
+
+    return 2
+
+
+def find_game_data(game_query: str) -> Optional[Dict[str, Any]]:
+    """
+    Mencari data spesifikasi game berdasarkan nama/alias dengan RapidFuzz sebagai fallback.
+    """
+    if not game_query or not str(game_query).strip():
+        return None
+
+    data = get_game_requirements_data()
+    games = data.get("games", [])
+    query_clean = str(game_query).strip().lower()
+
+    # 1. Exact match atau alias match
+    for g in games:
+        if g.get("nama_game", "").lower() == query_clean:
+            return g
+        aliases = [a.lower() for a in g.get("aliases", [])]
+        if query_clean in aliases:
+            return g
+
+    # 2. Coba via ChatbotEngine
+    engine = get_chatbot_engine()
+    extracted = engine.extract_game(query_clean)
+    if extracted:
+        return extracted
+
+    # 3. RapidFuzz fallback terhadap nama_game dan semua aliases
+    candidate_map: Dict[str, Dict[str, Any]] = {}
+    for g in games:
+        candidate_map[g["nama_game"].lower()] = g
+        for a in g.get("aliases", []):
+            candidate_map[a.lower()] = g
+
+    match = process.extractOne(query_clean, list(candidate_map.keys()), scorer=fuzz.token_sort_ratio)
+    if match and match[1] >= 60:
+        return candidate_map[match[0]]
+
+    return None
+
+
 # =============================================================================
-# 1. GET /: Merender Halaman Utama (index.html)
+# 2. GET /: Merender Halaman Utama (index.html)
 # =============================================================================
 
 @main_bp.route("/", methods=["GET"])
 def index():
-    """Merender halaman antarmuka web utama GamerGear."""
+    """Merender antarmuka web utama GamerGear."""
     return render_template("index.html")
 
 
 # =============================================================================
-# 2. POST /api/predict: Estimasi Harga Wajar Laptop Gaming (ML Model)
+# 3. GET /api/options: Mengembalikan Daftar Opsi Dropdown/Datalist
+# =============================================================================
+
+@main_bp.route("/api/options", methods=["GET"])
+def get_options():
+    """
+    Mengembalikan JSON berisi:
+    - daftar nama game dari game_requirements.json
+    - daftar kunci cpu_tiers dari game_requirements.json
+    - daftar kunci gpu_tiers dari game_requirements.json
+    - daftar unik merek dari tabel laptops di gamergear.db
+    """
+    try:
+        data = get_game_requirements_data()
+        games_list = sorted([g.get("nama_game") for g in data.get("games", []) if g.get("nama_game")])
+        cpu_keys = sorted(list(data.get("cpu_tiers", {}).keys()))
+        gpu_keys = sorted(list(data.get("gpu_tiers", {}).keys()))
+
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT DISTINCT merek
+                FROM laptops
+                WHERE merek IS NOT NULL AND TRIM(merek) != ''
+                ORDER BY merek ASC
+            """)
+            merek_list = [row["merek"].strip() for row in cursor.fetchall() if row["merek"]]
+
+        return jsonify({
+            "success": True,
+            "games": games_list,
+            "cpu_tiers": cpu_keys,
+            "gpu_tiers": gpu_keys,
+            "merek": merek_list
+        }), 200
+
+    except Exception as e:
+        return jsonify({
+            "success": False,
+            "error": f"Gagal mengambil opsi filter: {str(e)}"
+        }), 500
+
+
+# =============================================================================
+# 4. POST /api/check-game: Cek Kompatibilitas Game & Rekomendasi Upgrade
+# =============================================================================
+
+@main_bp.route("/api/check-game", methods=["POST"])
+def check_game_compatibility():
+    """
+    Menerima JSON: {"cpu": "...", "gpu": "...", "ram_gb": 8, "game": "..."}
+    Memeriksa kompatibilitas spesifikasi terhadap syarat minimum & rekomendasi game.
+    Jika status 'Tidak Kompatibel' atau 'Minimum', memberikan rekomendasi hingga 6 laptop
+    yang memenuhi syarat spesifikasi game.
+    """
+    try:
+        data = request.get_json(silent=True) or request.form.to_dict()
+        if not data:
+            return jsonify({
+                "success": False,
+                "error": "Body request tidak boleh kosong. Kirimkan JSON dengan field 'game', 'cpu', 'gpu', dan 'ram_gb'."
+            }), 400
+
+        game_name = data.get("game")
+        if not game_name or not str(game_name).strip():
+            return jsonify({
+                "success": False,
+                "error": "Field 'game' wajib diisi."
+            }), 400
+
+        # Cari data game di knowledge base
+        game_data = find_game_data(str(game_name).strip())
+        if not game_data:
+            return jsonify({
+                "success": False,
+                "error": f"Game '{game_name}' tidak ditemukan di basis data kami."
+            }), 404
+
+        # Parsing RAM input
+        raw_ram = data.get("ram_gb")
+        user_ram = 8
+        if raw_ram is not None:
+            try:
+                digits = re.sub(r"\D", "", str(raw_ram))
+                if digits:
+                    user_ram = int(digits)
+            except Exception:
+                user_ram = 8
+
+        # Petakan CPU dan GPU user ke tier
+        user_cpu_text = str(data.get("cpu", "")).strip()
+        user_gpu_text = str(data.get("gpu", "")).strip()
+
+        user_cpu_tier = map_component_to_tier(user_cpu_text, "cpu")
+        user_gpu_tier = map_component_to_tier(user_gpu_text, "gpu")
+
+        # Ambil syarat spesifikasi game
+        min_cpu = game_data.get("min_cpu_tier", 2)
+        min_gpu = game_data.get("min_gpu_tier", 3)
+        min_ram = game_data.get("min_ram_gb", 8)
+
+        rec_cpu = game_data.get("rec_cpu_tier", 4)
+        rec_gpu = game_data.get("rec_gpu_tier", 5)
+        rec_ram = game_data.get("rec_ram_gb", 16)
+
+        # Evaluasi per komponen
+        def evaluate_component(user_val: int, min_val: int, rec_val: int) -> str:
+            if user_val >= rec_val:
+                return "Rekomendasi"
+            elif user_val >= min_val:
+                return "Minimum"
+            return "Tidak Kompatibel"
+
+        status_cpu = evaluate_component(user_cpu_tier, min_cpu, rec_cpu)
+        status_gpu = evaluate_component(user_gpu_tier, min_gpu, rec_gpu)
+        status_ram = evaluate_component(user_ram, min_ram, rec_ram)
+
+        # Evaluasi status keseluruhan
+        if status_cpu == "Rekomendasi" and status_gpu == "Rekomendasi" and status_ram == "Rekomendasi":
+            status_keseluruhan = "Rekomendasi"
+            estimasi_performa = "1080p High/Ultra 60+ FPS"
+        elif status_cpu != "Tidak Kompatibel" and status_gpu != "Tidak Kompatibel" and status_ram != "Tidak Kompatibel":
+            status_keseluruhan = "Minimum"
+            estimasi_performa = "1080p Low-Medium 30-45 FPS"
+        else:
+            status_keseluruhan = "Tidak Kompatibel"
+            estimasi_performa = "Lag Berat / Tidak Disarankan"
+
+        # Rekomendasi Laptop jika status "Tidak Kompatibel" atau "Minimum"
+        rekomendasi_laptop = []
+        if status_keseluruhan in ["Tidak Kompatibel", "Minimum"]:
+            with get_db_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute("""
+                    SELECT id, nama, merek, cpu, gpu, ram_gb, ssd_gb, layar_inci,
+                           refresh_rate, harga_listing, harga_prediksi, skor_value, tier_performa
+                    FROM laptops
+                """)
+                all_laptops = cursor.fetchall()
+
+            kandidat_laptop = []
+            for lap in all_laptops:
+                lap_ram = lap["ram_gb"] or 8
+                lap_tier_perf = lap["tier_performa"] or 3.0
+
+                lap_cpu_tier = map_component_to_tier(lap["cpu"], "cpu", fallback_tier=lap_tier_perf)
+                lap_gpu_tier = map_component_to_tier(lap["gpu"], "gpu", fallback_tier=lap_tier_perf)
+
+                # Filter: minimal memenuhi syarat minimum game
+                if lap_ram >= min_ram and lap_cpu_tier >= min_cpu and lap_gpu_tier >= min_gpu:
+                    # Cek apakah memenuhi syarat rekomendasi
+                    is_rec = (lap_ram >= rec_ram and lap_cpu_tier >= rec_cpu and lap_gpu_tier >= rec_gpu)
+                    performa_label = (
+                        "Lancar High/Ultra (Rekomendasi)"
+                        if is_rec
+                        else "Bisa Jalan Low-Medium (Minimum)"
+                    )
+
+                    skor_val = lap["skor_value"] if lap["skor_value"] is not None else 0.0
+
+                    kandidat_laptop.append({
+                        "id": lap["id"],
+                        "nama": lap["nama"].strip(),
+                        "merek": lap["merek"],
+                        "cpu": lap["cpu"],
+                        "gpu": lap["gpu"],
+                        "ram_gb": lap["ram_gb"],
+                        "ssd_gb": lap["ssd_gb"],
+                        "harga_listing": lap["harga_listing"],
+                        "harga_listing_formatted": format_rupiah(lap["harga_listing"]),
+                        "skor_value": round(skor_val, 4),
+                        "performa_game": performa_label,
+                        "is_rec": is_rec
+                    })
+
+            # Prioritaskan yang lolos rec_* (True) lalu skor_value tertinggi
+            kandidat_laptop.sort(
+                key=lambda x: (1 if x["is_rec"] else 0, x["skor_value"]),
+                reverse=True
+            )
+
+            # Batasi maksimal 6 laptop rekomendasi
+            rekomendasi_laptop = kandidat_laptop[:6]
+
+        return jsonify({
+            "success": True,
+            "game": {
+                "nama_game": game_data.get("nama_game"),
+                "kategori": game_data.get("kategori", "Gaming"),
+                "storage_gb": game_data.get("storage_gb", 50),
+                "requirements": {
+                    "min_cpu_tier": min_cpu,
+                    "min_gpu_tier": min_gpu,
+                    "min_ram_gb": min_ram,
+                    "rec_cpu_tier": rec_cpu,
+                    "rec_gpu_tier": rec_gpu,
+                    "rec_ram_gb": rec_ram,
+                }
+            },
+            "user_specs": {
+                "cpu": user_cpu_text or "Tidak disebutkan",
+                "cpu_tier": user_cpu_tier,
+                "gpu": user_gpu_text or "Tidak disebutkan",
+                "gpu_tier": user_gpu_tier,
+                "ram_gb": user_ram
+            },
+            "status": status_keseluruhan,
+            "status_keseluruhan": status_keseluruhan,
+            "estimasi_performa": estimasi_performa,
+            "komponen": {
+                "cpu": {
+                    "user_tier": user_cpu_tier,
+                    "min_tier": min_cpu,
+                    "rec_tier": rec_cpu,
+                    "status": status_cpu
+                },
+                "gpu": {
+                    "user_tier": user_gpu_tier,
+                    "min_tier": min_gpu,
+                    "rec_tier": rec_gpu,
+                    "status": status_gpu
+                },
+                "ram": {
+                    "user_ram_gb": user_ram,
+                    "min_ram_gb": min_ram,
+                    "rec_ram_gb": rec_ram,
+                    "status": status_ram
+                }
+            },
+            "rekomendasi_laptop": rekomendasi_laptop
+        }), 200
+
+    except Exception as e:
+        return jsonify({
+            "success": False,
+            "error": f"Gagal mengecek kompatibilitas game: {str(e)}"
+        }), 500
+
+
+# =============================================================================
+# 5. POST /api/predict: Estimasi Harga Wajar Laptop Gaming (ML Model)
 # =============================================================================
 
 @main_bp.route("/api/predict", methods=["POST"])
 def predict_price():
     """
-    Memuat laptop_price_model.pkl untuk menghitung estimasi harga wajar laptop
-    dari spesifikasi input form (RAM, SSD, Layar, Refresh Rate, Tier Performa).
+    Memuat laptop_price_model.pkl untuk memprediksi harga wajar laptop dari spesifikasi:
+    ram_gb, ssd_gb, layar_inci, refresh_rate, tier_performa (atau CPU & GPU), serta harga_listing opsional.
+    Kembalikan harga_prediksi, selisih harga, dan status kelayakan harga ('Worth It', 'Harga Wajar', 'Overpriced').
     """
     try:
         data = request.get_json(silent=True) or request.form.to_dict()
@@ -102,7 +474,7 @@ def predict_price():
                 "error": "Body request tidak boleh kosong. Kirimkan data JSON atau Form."
             }), 400
 
-        # Validasi & parsing fitur spesifikasi
+        # Validasi numerik dasar
         try:
             ram_gb = int(data.get("ram_gb", 0))
             ssd_gb = int(data.get("ssd_gb", 0))
@@ -120,8 +492,7 @@ def predict_price():
                 "error": "Nilai spesifikasi (RAM, SSD, Layar, Refresh Rate) harus lebih besar dari 0."
             }), 400
 
-        # Tier Performa: jika diberikan langsung, gunakan nilainya.
-        # Jika tidak, coba estimasi dari CPU dan GPU yang dikirimkan.
+        # Tier Performa
         tier_performa = data.get("tier_performa")
         if tier_performa is not None and str(tier_performa).strip() != "":
             try:
@@ -131,45 +502,47 @@ def predict_price():
         else:
             cpu_name = str(data.get("cpu", "")).strip()
             gpu_name = str(data.get("gpu", "")).strip()
-            engine = get_chatbot_engine()
-            c_info = engine.extract_cpus(cpu_name) if cpu_name else []
-            g_info = engine.extract_gpus(gpu_name) if gpu_name else []
-
-            c_tier = c_info[0]["tier"] if c_info else 3
-            g_tier = g_info[0]["tier"] if g_info else 3
+            c_tier = map_component_to_tier(cpu_name, "cpu") if cpu_name else 3
+            g_tier = map_component_to_tier(gpu_name, "gpu") if gpu_name else 3
             tier_performa = round((c_tier + g_tier) / 2.0, 1)
 
-        # Siapkan DataFrame input sesuai urutan fitur saat training
-        features = ["ram_gb", "ssd_gb", "layar_inci", "refresh_rate", "tier_performa"]
+        # Siapkan DataFrame input sesuai fitur model
+        model = get_price_model()
+        features = getattr(
+            model,
+            "feature_names_in_",
+            ["ram_gb", "ssd_gb", "layar_inci", "refresh_rate", "tier_performa"]
+        )
+
         input_df = pd.DataFrame([{
             "ram_gb": ram_gb,
             "ssd_gb": ssd_gb,
             "layar_inci": layar_inci,
             "refresh_rate": refresh_rate,
             "tier_performa": tier_performa
-        }])[features]
+        }])[list(features)]
 
-        # Prediksi harga wajar dengan model Random Forest Regressor
-        model = get_price_model()
         predicted_raw = model.predict(input_df)[0]
         harga_prediksi = int(round(predicted_raw))
 
-        # Analisis Value Deal jika pengguna menyertakan harga_listing
+        # Analisis Kelayakan Harga (Worth It, Harga Wajar, Overpriced)
         skor_value = None
-        status_value = None
+        status_kelayakan = None
+        selisih_harga = None
+
         harga_listing_raw = data.get("harga_listing")
         harga_listing = parse_budget_input(harga_listing_raw)
 
         if harga_listing and harga_prediksi > 0:
-            skor_value = round((harga_prediksi - harga_listing) / harga_prediksi, 4)
-            if skor_value > 0.15:
-                status_value = "Sangat Menguntungkan (Great Deal / Undervalued)"
-            elif skor_value >= 0.0:
-                status_value = "Harga Wajar (Fair Price)"
-            elif skor_value >= -0.15:
-                status_value = "Agak Mahal (Slightly Overpriced)"
+            selisih_harga = harga_prediksi - harga_listing
+            skor_value = round(selisih_harga / harga_prediksi, 4)
+
+            if skor_value > 0.05:
+                status_kelayakan = "Worth It"
+            elif skor_value >= -0.05:
+                status_kelayakan = "Harga Wajar"
             else:
-                status_value = "Kurang Disarankan (Overpriced)"
+                status_kelayakan = "Overpriced"
 
         return jsonify({
             "success": True,
@@ -177,8 +550,11 @@ def predict_price():
             "harga_prediksi_formatted": format_rupiah(harga_prediksi),
             "harga_listing": harga_listing,
             "harga_listing_formatted": format_rupiah(harga_listing) if harga_listing else None,
+            "selisih_harga": selisih_harga,
+            "selisih_harga_formatted": format_rupiah(abs(selisih_harga)) if selisih_harga is not None else None,
+            "status_kelayakan": status_kelayakan,
             "skor_value": skor_value,
-            "status_value": status_value,
+            "status_value": status_kelayakan,
             "features_used": {
                 "ram_gb": ram_gb,
                 "ssd_gb": ssd_gb,
@@ -196,51 +572,95 @@ def predict_price():
 
 
 # =============================================================================
-# 3. GET /api/recommend?budget=: Rekomendasi Laptop Berdasarkan Anggaran
+# 6. GET /api/recommend: Rekomendasi Laptop dengan Filter Opsional
 # =============================================================================
 
 @main_bp.route("/api/recommend", methods=["GET"])
 def recommend_laptops():
     """
-    Mengambil daftar laptop dari tabel laptops di gamergear.db sesuai anggaran (harga_listing <= budget)
-    dan mengurutkannya berdasarkan skor gabungan tertinggi (skor_value + tier_performa).
-    Jika tidak ada di bawah budget, tampilkan 3 laptop termurah sebagai alternatif.
+    Rekomendasi laptop dengan query parameter opsional:
+    - budget: batas harga maksimal (cth: 15000000 atau 15jt)
+    - merek: filter merek tertentu (cth: ASUS, Acer, Lenovo)
+    - min_ram: minimal RAM GB (cth: 16)
+    - search: pencarian nama, cpu, gpu
+    - sort: skor_tertinggi (default), termurah, termahal
+    - limit: batas jumlah data (default 10)
     """
-    budget_raw = request.args.get("budget")
-    if not budget_raw:
-        return jsonify({
-            "success": False,
-            "error": "Parameter query 'budget' wajib disertakan. Contoh: /api/recommend?budget=15000000"
-        }), 400
-
-    budget = parse_budget_input(budget_raw)
-    if budget is None or budget <= 0:
-        return jsonify({
-            "success": False,
-            "error": "Format parameter 'budget' tidak valid. Contoh: 15000000 atau 15jt"
-        }), 400
-
-    limit = request.args.get("limit", default=5, type=int)
-    limit = max(1, min(limit, 20))
-
     try:
+        budget_raw = request.args.get("budget")
+        budget = None
+        if budget_raw is not None and str(budget_raw).strip() != "":
+            budget = parse_budget_input(budget_raw)
+            if budget is None or budget <= 0:
+                return jsonify({
+                    "success": False,
+                    "error": "Format parameter 'budget' tidak valid. Contoh: 15000000 atau 15jt."
+                }), 400
+
+        merek = request.args.get("merek")
+        min_ram_raw = request.args.get("min_ram")
+        min_ram = None
+        if min_ram_raw:
+            try:
+                min_ram = int(re.sub(r"\D", "", str(min_ram_raw)))
+            except Exception:
+                min_ram = None
+
+        search = request.args.get("search")
+        sort_by = request.args.get("sort", "skor_tertinggi").lower()
+        limit = request.args.get("limit", default=10, type=int)
+        limit = max(1, min(limit, 50))
+
+        # Bangun query dinamis
+        query_conditions = ["1=1"]
+        query_params = []
+
+        if budget is not None:
+            query_conditions.append("harga_listing <= ?")
+            query_params.append(budget)
+
+        if merek and str(merek).strip():
+            query_conditions.append("LOWER(merek) = ?")
+            query_params.append(str(merek).strip().lower())
+
+        if min_ram is not None and min_ram > 0:
+            query_conditions.append("ram_gb >= ?")
+            query_params.append(min_ram)
+
+        if search and str(search).strip():
+            search_pattern = f"%{str(search).strip()}%"
+            query_conditions.append("(nama LIKE ? OR cpu LIKE ? OR gpu LIKE ?)")
+            query_params.extend([search_pattern, search_pattern, search_pattern])
+
+        where_clause = " AND ".join(query_conditions)
+
+        # Pengurutan
+        if sort_by == "termurah":
+            order_clause = "harga_listing ASC"
+        elif sort_by == "termahal":
+            order_clause = "harga_listing DESC"
+        else:  # skor_tertinggi (default)
+            order_clause = "(COALESCE(skor_value, 0) + COALESCE(tier_performa, 0)) DESC, harga_listing ASC"
+
+        sql = f"""
+            SELECT id, nama, merek, cpu, gpu, ram_gb, ssd_gb, layar_inci,
+                   refresh_rate, harga_listing, harga_prediksi, skor_value, tier_performa,
+                   (COALESCE(skor_value, 0) + COALESCE(tier_performa, 0)) AS skor_gabungan
+            FROM laptops
+            WHERE {where_clause}
+            ORDER BY {order_clause}
+            LIMIT ?
+        """
+        query_params.append(limit)
+
         with get_db_connection() as conn:
             cursor = conn.cursor()
-
-            # Query laptop di bawah budget
-            cursor.execute("""
-                SELECT id, nama, merek, cpu, gpu, ram_gb, ssd_gb, layar_inci,
-                       refresh_rate, harga_listing, harga_prediksi, skor_value, tier_performa,
-                       (COALESCE(skor_value, 0) + COALESCE(tier_performa, 0)) AS skor_gabungan
-                FROM laptops
-                WHERE harga_listing <= ?
-                ORDER BY (COALESCE(skor_value, 0) + COALESCE(tier_performa, 0)) DESC
-                LIMIT ?
-            """, (budget, limit))
+            cursor.execute(sql, query_params)
             rows = cursor.fetchall()
 
             is_alternative = False
-            if not rows:
+            # Jika menggunakan budget dan tidak ada hasil, berikan 3 laptop termurah sebagai alternatif
+            if not rows and budget is not None:
                 is_alternative = True
                 cursor.execute("""
                     SELECT id, nama, merek, cpu, gpu, ram_gb, ssd_gb, layar_inci,
@@ -274,15 +694,15 @@ def recommend_laptops():
             })
 
         message = (
-            f"Ditemukan {len(laptops_data)} rekomendasi laptop untuk budget {format_rupiah(budget)}."
+            f"Ditemukan {len(laptops_data)} rekomendasi laptop."
             if not is_alternative
-            else f"Tidak ada laptop di bawah budget {format_rupiah(budget)}. Menampilkan 3 laptop termurah sebagai alternatif."
+            else f"Tidak ada laptop yang sesuai dengan budget {format_rupiah(budget)}. Menampilkan 3 laptop termurah sebagai alternatif."
         )
 
         return jsonify({
             "success": True,
             "budget": budget,
-            "budget_formatted": format_rupiah(budget),
+            "budget_formatted": format_rupiah(budget) if budget else None,
             "is_alternative": is_alternative,
             "message": message,
             "total": len(laptops_data),
@@ -297,131 +717,152 @@ def recommend_laptops():
 
 
 # =============================================================================
-# 4. GET /api/sentiment/<produk_id> & GET /api/clusters: Analisis Sentimen & Klaster
+# 7. GET /api/sentiment: Analisis Sentimen Ulasan Aspek
 # =============================================================================
 
-@main_bp.route("/api/sentiment/<produk_id>", methods=["GET"])
-@main_bp.route("/api/sentiment", methods=["GET"])
-def get_sentiment(produk_id=None):
-    """
-    Mengambil ringkasan sentimen aspek untuk produk laptop tertentu atau keseluruhan ulasan.
-    Parameter `produk_id` dapat berupa integer id laptop atau string 'all'.
-    """
-    if produk_id is None:
-        produk_id = request.args.get("produk_id", default="all")
+def aggregate_sentiment_rows(stats_rows: List[sqlite3.Row]) -> Dict[str, Any]:
+    """Helper untuk merangkum hasil query agregasi sentimen."""
+    summary = {"positif": 0, "netral": 0, "negatif": 0}
+    aspek_map = {}
+    total_reviews = 0
+    total_score_sum = 0.0
 
+    for r in stats_rows:
+        lbl = str(r["label_sentimen"]).lower()
+        cnt = r["count"]
+        aspek = r["aspek"]
+        avg_skor = r["avg_score"] or 0.0
+
+        if lbl in summary:
+            summary[lbl] += cnt
+        total_reviews += cnt
+        total_score_sum += (avg_skor * cnt)
+
+        if aspek not in aspek_map:
+            aspek_map[aspek] = {"positif": 0, "netral": 0, "negatif": 0, "total": 0}
+        if lbl in aspek_map[aspek]:
+            aspek_map[aspek][lbl] += cnt
+        aspek_map[aspek]["total"] += cnt
+
+    persentase = {
+        k: round((v / total_reviews * 100), 2) if total_reviews > 0 else 0.0
+        for k, v in summary.items()
+    }
+    skor_rata_rata = round(total_score_sum / total_reviews, 4) if total_reviews > 0 else 0.0
+
+    return {
+        "total_ulasan": total_reviews,
+        "ringkasan_sentimen": summary,
+        "persentase": persentase,
+        "skor_rata_rata": skor_rata_rata,
+        "aspek": [{"nama_aspek": k, **v} for k, v in aspek_map.items()]
+    }
+
+
+@main_bp.route("/api/sentiment/overview", methods=["GET"])
+@main_bp.route("/api/sentiment/all", methods=["GET"])
+def get_sentiment_overview():
+    """
+    Mengambil ringkasan agregasi sentimen keseluruhan ulasan pasar dari tabel sentiment_results.
+    """
     try:
         with get_db_connection() as conn:
             cursor = conn.cursor()
+            cursor.execute("""
+                SELECT s.aspek, s.label_sentimen, COUNT(*) as count, AVG(s.skor) as avg_score
+                FROM sentiment_results s
+                JOIN reviews r ON s.review_id = r.id
+                GROUP BY s.aspek, s.label_sentimen
+            """)
+            stats_rows = cursor.fetchall()
 
-            laptop_info = None
-            # Jika memfilter produk spesifik
-            if str(produk_id).lower() != "all":
-                try:
-                    p_id = int(produk_id)
-                except ValueError:
-                    return jsonify({
-                        "success": False,
-                        "error": "Parameter produk_id harus berupa angka integer atau 'all'."
-                    }), 400
-
-                cursor.execute("SELECT id, nama, merek FROM laptops WHERE id = ?", (p_id,))
-                laptop_row = cursor.fetchone()
-                if not laptop_row:
-                    return jsonify({
-                        "success": False,
-                        "error": f"Produk laptop dengan ID {p_id} tidak ditemukan."
-                    }), 404
-
-                laptop_info = {
-                    "id": laptop_row["id"],
-                    "nama": laptop_row["nama"].strip(),
-                    "merek": laptop_row["merek"]
-                }
-
-                # Cek ulasan langsung terhubung ke produk_id
-                cursor.execute("""
-                    SELECT s.aspek, s.label_sentimen, COUNT(*) as count, AVG(s.skor) as avg_score
-                    FROM sentiment_results s
-                    JOIN reviews r ON s.review_id = r.id
-                    WHERE r.produk_id = ?
-                    GROUP BY s.aspek, s.label_sentimen
-                """, (p_id,))
-                stats_rows = cursor.fetchall()
-
-                # Jika relasi produk_id belum dipetakan, cari ulasan yang menyebut merek/nama laptop
-                if not stats_rows:
-                    merek = laptop_row["merek"] or ""
-                    cursor.execute("""
-                        SELECT s.aspek, s.label_sentimen, COUNT(*) as count, AVG(s.skor) as avg_score
-                        FROM sentiment_results s
-                        JOIN reviews r ON s.review_id = r.id
-                        WHERE r.teks_asli LIKE ?
-                        GROUP BY s.aspek, s.label_sentimen
-                    """, (f"%{merek}%",))
-                    stats_rows = cursor.fetchall()
-
-            else:
-                # Keseluruhan sentimen di database
-                cursor.execute("""
-                    SELECT aspek, label_sentimen, COUNT(*) as count, AVG(skor) as avg_score
-                    FROM sentiment_results
-                    GROUP BY aspek, label_sentimen
-                """)
-                stats_rows = cursor.fetchall()
-
-            # Susun rekapitulasi data sentimen
-            summary = {"positif": 0, "netral": 0, "negatif": 0}
-            aspek_map = {}
-            total_reviews = 0
-            total_score_sum = 0.0
-
-            for r in stats_rows:
-                lbl = str(r["label_sentimen"]).lower()
-                cnt = r["count"]
-                aspek = r["aspek"]
-                avg_skor = r["avg_score"] or 0.0
-
-                if lbl in summary:
-                    summary[lbl] += cnt
-                total_reviews += cnt
-                total_score_sum += (avg_skor * cnt)
-
-                if aspek not in aspek_map:
-                    aspek_map[aspek] = {"positif": 0, "netral": 0, "negatif": 0, "total": 0}
-                if lbl in aspek_map[aspek]:
-                    aspek_map[aspek][lbl] += cnt
-                aspek_map[aspek]["total"] += cnt
-
-            persentase = {
-                k: round((v / total_reviews * 100), 2) if total_reviews > 0 else 0.0
-                for k, v in summary.items()
-            }
-            skor_rata_rata = round(total_score_sum / total_reviews, 4) if total_reviews > 0 else 0.0
-
+        result = aggregate_sentiment_rows(stats_rows)
         return jsonify({
             "success": True,
-            "produk_id": produk_id,
-            "laptop": laptop_info,
-            "total_ulasan": total_reviews,
-            "ringkasan_sentimen": summary,
-            "persentase": persentase,
-            "skor_rata_rata": skor_rata_rata,
-            "aspek": [
-                {"nama_aspek": k, **v} for k, v in aspek_map.items()
-            ]
+            "is_global_fallback": False,
+            **result
         }), 200
 
     except Exception as e:
         return jsonify({
             "success": False,
-            "error": f"Gagal mengambil data sentimen: {str(e)}"
+            "error": f"Gagal mengambil ringkasan sentimen: {str(e)}"
         }), 500
 
 
+@main_bp.route("/api/sentiment/<int:produk_id>", methods=["GET"])
+def get_sentiment_product(produk_id: int):
+    """
+    Mengambil sentimen untuk produk laptop tertentu.
+    Jika produk_id tidak ditemukan di database -> 404.
+    Jika produk_id belum memiliki ulasan tertaut (karena produk_id ulasan YouTube NULL),
+    otomatis berikan fallback data sentimen keseluruhan pasar dengan flag "is_global_fallback": true.
+    """
+    try:
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+
+            # Verifikasi keberadaan produk laptop
+            cursor.execute("SELECT id, nama, merek FROM laptops WHERE id = ?", (produk_id,))
+            laptop_row = cursor.fetchone()
+            if not laptop_row:
+                return jsonify({
+                    "success": False,
+                    "error": f"Produk laptop dengan ID {produk_id} tidak ditemukan."
+                }), 404
+
+            laptop_info = {
+                "id": laptop_row["id"],
+                "nama": laptop_row["nama"].strip(),
+                "merek": laptop_row["merek"]
+            }
+
+            # Cek ulasan langsung terhubung ke produk_id
+            cursor.execute("""
+                SELECT s.aspek, s.label_sentimen, COUNT(*) as count, AVG(s.skor) as avg_score
+                FROM sentiment_results s
+                JOIN reviews r ON s.review_id = r.id
+                WHERE r.produk_id = ?
+                GROUP BY s.aspek, s.label_sentimen
+            """, (produk_id,))
+            stats_rows = cursor.fetchall()
+
+            is_global_fallback = False
+            # Jika belum ada ulasan langsung, gunakan fallback sentimen pasar keseluruhan
+            if not stats_rows:
+                is_global_fallback = True
+                cursor.execute("""
+                    SELECT s.aspek, s.label_sentimen, COUNT(*) as count, AVG(s.skor) as avg_score
+                    FROM sentiment_results s
+                    JOIN reviews r ON s.review_id = r.id
+                    GROUP BY s.aspek, s.label_sentimen
+                """)
+                stats_rows = cursor.fetchall()
+
+        result = aggregate_sentiment_rows(stats_rows)
+
+        return jsonify({
+            "success": True,
+            "produk_id": produk_id,
+            "laptop": laptop_info,
+            "is_global_fallback": is_global_fallback,
+            **result
+        }), 200
+
+    except Exception as e:
+        return jsonify({
+            "success": False,
+            "error": f"Gagal mengambil sentimen produk: {str(e)}"
+        }), 500
+
+
+# =============================================================================
+# 8. GET /api/clusters: Visualisasi Klaster Keluhan Pengguna
+# =============================================================================
+
 @main_bp.route("/api/clusters", methods=["GET"])
 def get_complaint_clusters():
-    """Mengambil data klaster keluhan pengguna dari tabel complaint_clusters di SQLite."""
+    """Mengambil semua baris dari tabel complaint_clusters untuk visualisasi grafik keluhan pengguna."""
     try:
         with get_db_connection() as conn:
             cursor = conn.cursor()
@@ -456,48 +897,7 @@ def get_complaint_clusters():
 
 
 # =============================================================================
-# 5. POST /api/chat: Penghubung Antarmuka Web ke Chatbot Engine
-# =============================================================================
-
-@main_bp.route("/api/chat", methods=["POST"])
-def chat():
-    """Menghubungkan pesan chat pengguna ke mesin chatbot rule-based (chatbot_engine.py)."""
-    try:
-        data = request.get_json(silent=True) or request.form.to_dict()
-        if not data:
-            return jsonify({
-                "success": False,
-                "error": "Body request harus berupa JSON atau form berisi field 'message'."
-            }), 400
-
-        user_message = data.get("message") or data.get("pesan")
-        if not user_message or not str(user_message).strip():
-            return jsonify({
-                "success": False,
-                "error": "Field 'message' tidak boleh kosong."
-            }), 400
-
-        # Panggil ChatbotEngine
-        engine = get_chatbot_engine()
-        result = engine.process_message(str(user_message).strip())
-
-        return jsonify({
-            "success": True,
-            "intent": result["intent"],
-            "response": result["response"],
-            "entities": result["entities"],
-            "answered": result["answered"]
-        }), 200
-
-    except Exception as e:
-        return jsonify({
-            "success": False,
-            "error": f"Terjadi kesalahan pada mesin chatbot: {str(e)}"
-        }), 500
-
-
-# =============================================================================
-# 6. GET /api/compare?ids= & GET /admin/unanswered
+# 9. GET /api/compare: Perbandingan Antar Laptop
 # =============================================================================
 
 @main_bp.route("/api/compare", methods=["GET"])
@@ -513,7 +913,6 @@ def compare_laptops():
             "error": "Parameter query 'ids' wajib diisi (minimal 2 ID dipisahkan koma). Contoh: /api/compare?ids=1,2"
         }), 400
 
-    # Parse daftar ID
     try:
         id_list = [int(i.strip()) for i in ids_param.split(",") if i.strip()]
     except ValueError:
@@ -566,7 +965,6 @@ def compare_laptops():
                 "tier_performa": r["tier_performa"] or 0.0,
             })
 
-        # Komparasi metrik
         cheapest = min(laptops_data, key=lambda x: x["harga_listing"])
         highest_perf = max(laptops_data, key=lambda x: x["tier_performa"])
         best_value = max(laptops_data, key=lambda x: x["skor_value"])
@@ -601,15 +999,59 @@ def compare_laptops():
         }), 500
 
 
+# =============================================================================
+# 10. POST /api/chat: Penghubung ke Chatbot Engine
+# =============================================================================
+
+@main_bp.route("/api/chat", methods=["POST"])
+def chat():
+    """Menerima JSON {'message': '...'}, meneruskannya ke chatbot_engine.process_message(), dan mengembalikan hasil."""
+    try:
+        data = request.get_json(silent=True) or request.form.to_dict()
+        if not data:
+            return jsonify({
+                "success": False,
+                "error": "Body request harus berupa JSON berisi field 'message'."
+            }), 400
+
+        user_message = data.get("message") or data.get("pesan")
+        if not user_message or not str(user_message).strip():
+            return jsonify({
+                "success": False,
+                "error": "Field 'message' tidak boleh kosong."
+            }), 400
+
+        engine = get_chatbot_engine()
+        result = engine.process_message(str(user_message).strip())
+
+        return jsonify({
+            "success": True,
+            "intent": result["intent"],
+            "response": result["response"],
+            "entities": result["entities"],
+            "answered": result["answered"]
+        }), 200
+
+    except Exception as e:
+        return jsonify({
+            "success": False,
+            "error": f"Terjadi kesalahan pada mesin chatbot: {str(e)}"
+        }), 500
+
+
+# =============================================================================
+# 11. GET /admin/unanswered & POST /admin/unanswered/<id>/resolve
+# =============================================================================
+
 @main_bp.route("/admin/unanswered", methods=["GET"])
 def get_unanswered_queries():
     """
-    Endpoint untuk melihat log pertanyaan yang belum terjawab atau tidak dipahami
-    dari tabel unanswered_queries di SQLite.
-    Dapat difilter dengan query param: ?status=pending
+    Mengambil daftar dari tabel unanswered_queries diurutkan dari yang terbaru (id DESC).
+    Merender template admin_unanswered.html secara default, atau mengembalikan JSON jika
+    diminta melalui header Accept: application/json atau parameter format=json.
     """
     status_filter = request.args.get("status")
-    limit = request.args.get("limit", default=50, type=int)
+    limit = request.args.get("limit", default=100, type=int)
 
     try:
         with get_db_connection() as conn:
@@ -642,15 +1084,72 @@ def get_unanswered_queries():
                 "status_tinjauan": r["status_tinjauan"]
             })
 
+        # Cek jika klien menginginkan format JSON
+        accept_header = request.headers.get("Accept", "")
+        if (
+            request.args.get("format") == "json"
+            or "application/json" in accept_header
+            or request.headers.get("X-Requested-With") == "XMLHttpRequest"
+        ):
+            return jsonify({
+                "success": True,
+                "total": len(queries_data),
+                "status_filter": status_filter or "all",
+                "data": queries_data
+            }), 200
+
+        # Default: Render template admin_unanswered.html
+        return render_template(
+            "admin_unanswered.html",
+            queries=queries_data,
+            total=len(queries_data),
+            status_filter=status_filter or "all"
+        )
+
+    except Exception as e:
+        if (
+            request.args.get("format") == "json"
+            or "application/json" in request.headers.get("Accept", "")
+        ):
+            return jsonify({
+                "success": False,
+                "error": f"Gagal mengambil log unanswered queries: {str(e)}"
+            }), 500
+        return f"Terjadi kesalahan saat memuat halaman admin: {str(e)}", 500
+
+
+@main_bp.route("/admin/unanswered/<int:query_id>/resolve", methods=["POST"])
+def resolve_unanswered_query(query_id: int):
+    """
+    Mengubah status_tinjauan query_id di tabel unanswered_queries menjadi 'reviewed'.
+    """
+    try:
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT id, status_tinjauan FROM unanswered_queries WHERE id = ?", (query_id,))
+            row = cursor.fetchone()
+            if not row:
+                return jsonify({
+                    "success": False,
+                    "error": f"Query dengan ID #{query_id} tidak ditemukan."
+                }), 404
+
+            cursor.execute("""
+                UPDATE unanswered_queries
+                SET status_tinjauan = 'reviewed'
+                WHERE id = ?
+            """, (query_id,))
+            conn.commit()
+
         return jsonify({
             "success": True,
-            "total": len(queries_data),
-            "status_filter": status_filter or "all",
-            "data": queries_data
+            "message": f"Query #{query_id} berhasil ditandai sebagai reviewed.",
+            "query_id": query_id,
+            "status_tinjauan": "reviewed"
         }), 200
 
     except Exception as e:
         return jsonify({
             "success": False,
-            "error": f"Gagal mengambil log unanswered queries: {str(e)}"
+            "error": f"Gagal memperbarui status query: {str(e)}"
         }), 500

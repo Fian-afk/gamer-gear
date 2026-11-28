@@ -1,5 +1,16 @@
 """
-Unit test suite untuk Flask API endpoints (app/routes.py).
+Unit test suite komprehensif untuk Flask API endpoints GamerGear (app/routes.py).
+Menguji seluruh endpoint sesuai spesifikasi:
+- GET /
+- GET /api/options
+- POST /api/check-game
+- POST /api/predict
+- GET /api/recommend (dengan berbagai opsi query parameter)
+- GET /api/sentiment/<produk_id> & GET /api/sentiment/overview
+- GET /api/clusters
+- GET /api/compare
+- POST /api/chat
+- GET /admin/unanswered & POST /admin/unanswered/<query_id>/resolve
 """
 
 import os
@@ -19,14 +30,108 @@ def client():
         yield client
 
 
-# 1. GET /
+# =============================================================================
+# 1. GET /: Halaman Utama
+# =============================================================================
+
 def test_get_index(client):
     response = client.get("/")
     assert response.status_code == 200
     assert b"GamerGear" in response.data
 
 
-# 2. POST /api/predict
+# =============================================================================
+# 2. GET /api/options: Opsi Dropdown & Filter
+# =============================================================================
+
+def test_get_options(client):
+    response = client.get("/api/options")
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["success"] is True
+    assert isinstance(data["games"], list)
+    assert len(data["games"]) > 0
+    assert isinstance(data["cpu_tiers"], list)
+    assert len(data["cpu_tiers"]) > 0
+    assert isinstance(data["gpu_tiers"], list)
+    assert len(data["gpu_tiers"]) > 0
+    assert isinstance(data["merek"], list)
+    assert len(data["merek"]) > 0
+
+
+# =============================================================================
+# 3. POST /api/check-game: Kompatibilitas Game & Rekomendasi Laptop
+# =============================================================================
+
+def test_check_game_valid(client):
+    payload = {
+        "game": "Black Myth: Wukong",
+        "cpu": "Intel Core i5-12450H",
+        "gpu": "RTX 3050 4GB",
+        "ram_gb": 8
+    }
+    response = client.post("/api/check-game", json=payload)
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["success"] is True
+    assert "game" in data
+    assert data["game"]["nama_game"] == "Black Myth: Wukong"
+    assert "status" in data
+    assert data["status"] in ["Rekomendasi", "Minimum", "Tidak Kompatibel"]
+    assert "komponen" in data
+    assert "cpu" in data["komponen"]
+    assert "gpu" in data["komponen"]
+    assert "ram" in data["komponen"]
+    assert "estimasi_performa" in data
+
+    # Karena status adalah 'Minimum' atau 'Tidak Kompatibel', harus ada rekomendasi_laptop
+    if data["status"] in ["Minimum", "Tidak Kompatibel"]:
+        assert "rekomendasi_laptop" in data
+        assert isinstance(data["rekomendasi_laptop"], list)
+        assert len(data["rekomendasi_laptop"]) <= 6
+        if len(data["rekomendasi_laptop"]) > 0:
+            item = data["rekomendasi_laptop"][0]
+            for field in ["id", "nama", "merek", "cpu", "gpu", "ram_gb", "ssd_gb", "harga_listing", "skor_value", "performa_game"]:
+                assert field in item
+
+
+def test_check_game_recommendation_tier(client):
+    # Spek tinggi untuk game ringan -> harus lolos Rekomendasi
+    payload = {
+        "game": "Valorant",
+        "cpu": "Intel Core i7 13700H",
+        "gpu": "RTX 4060",
+        "ram_gb": 16
+    }
+    response = client.post("/api/check-game", json=payload)
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["status"] == "Rekomendasi"
+    assert "60+ FPS" in data["estimasi_performa"]
+
+
+def test_check_game_not_found(client):
+    payload = {
+        "game": "Game antah berantah 1234xyz",
+        "cpu": "i5",
+        "gpu": "gtx 1650",
+        "ram_gb": 8
+    }
+    response = client.post("/api/check-game", json=payload)
+    assert response.status_code == 404
+    data = response.get_json()
+    assert data["success"] is False
+
+
+def test_check_game_missing_game(client):
+    response = client.post("/api/check-game", json={"cpu": "i5", "gpu": "RTX 3050"})
+    assert response.status_code == 400
+
+
+# =============================================================================
+# 4. POST /api/predict: Estimasi Harga Wajar ML
+# =============================================================================
+
 def test_predict_price_valid(client):
     payload = {
         "ram_gb": 16,
@@ -43,6 +148,9 @@ def test_predict_price_valid(client):
     assert "harga_prediksi" in data
     assert data["harga_prediksi"] > 0
     assert "harga_prediksi_formatted" in data
+    assert "status_kelayakan" in data
+    assert data["status_kelayakan"] in ["Worth It", "Harga Wajar", "Overpriced"]
+    assert "selisih_harga" in data
     assert "skor_value" in data
     assert "status_value" in data
 
@@ -57,8 +165,11 @@ def test_predict_price_invalid(client):
     assert r2.status_code == 400
 
 
-# 3. GET /api/recommend
-def test_recommend_laptops_valid(client):
+# =============================================================================
+# 5. GET /api/recommend: Rekomendasi Laptop
+# =============================================================================
+
+def test_recommend_laptops_valid_budget(client):
     response = client.get("/api/recommend?budget=15000000")
     assert response.status_code == 200
     data = response.get_json()
@@ -86,33 +197,61 @@ def test_recommend_laptops_alternative(client):
     assert len(data["data"]) == 3
 
 
-def test_recommend_laptops_missing_budget(client):
+def test_recommend_laptops_optional_params(client):
+    # Panggilan tanpa budget (budget opsional)
     response = client.get("/api/recommend")
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["success"] is True
+    assert len(data["data"]) > 0
+
+    # Filter merek dan sort termurah
+    r_filter = client.get("/api/recommend?merek=asus&sort=termurah&limit=5")
+    assert r_filter.status_code == 200
+    d_filter = r_filter.get_json()
+    assert d_filter["success"] is True
+    for item in d_filter["data"]:
+        assert item["merek"].lower() == "asus"
+
+
+def test_recommend_laptops_invalid_budget(client):
+    # Budget bukan angka
+    response = client.get("/api/recommend?budget=-1000")
     assert response.status_code == 400
 
 
-# 4. GET /api/sentiment/<produk_id> & GET /api/clusters
-def test_get_sentiment_product(client):
+# =============================================================================
+# 6. GET /api/sentiment/<produk_id> & GET /api/sentiment/overview
+# =============================================================================
+
+def test_get_sentiment_product_fallback(client):
+    # Produk ada (ID 1), tapi review tertaut kosong -> harus ada is_global_fallback: True
     response = client.get("/api/sentiment/1")
     assert response.status_code == 200
     data = response.get_json()
     assert data["success"] is True
+    assert data["is_global_fallback"] is True
     assert "ringkasan_sentimen" in data
     assert "persentase" in data
 
 
-def test_get_sentiment_all(client):
-    response = client.get("/api/sentiment/all")
+def test_get_sentiment_overview(client):
+    response = client.get("/api/sentiment/overview")
     assert response.status_code == 200
     data = response.get_json()
     assert data["success"] is True
     assert data["total_ulasan"] > 0
+    assert "ringkasan_sentimen" in data
 
 
 def test_get_sentiment_not_found(client):
     response = client.get("/api/sentiment/999999")
     assert response.status_code == 404
 
+
+# =============================================================================
+# 7. GET /api/clusters: Klaster Keluhan Pengguna
+# =============================================================================
 
 def test_get_clusters(client):
     response = client.get("/api/clusters")
@@ -125,7 +264,10 @@ def test_get_clusters(client):
     assert "kata_kunci" in data["data"][0]
 
 
-# 5. POST /api/chat
+# =============================================================================
+# 8. POST /api/chat: Mesin Chatbot
+# =============================================================================
+
 def test_chat_endpoint_valid(client):
     payload = {"message": "Halo, selamat pagi!"}
     response = client.post("/api/chat", json=payload)
@@ -141,7 +283,10 @@ def test_chat_endpoint_empty(client):
     assert response.status_code == 400
 
 
-# 6. GET /api/compare?ids= & GET /admin/unanswered
+# =============================================================================
+# 9. GET /api/compare: Komparasi Laptop
+# =============================================================================
+
 def test_compare_laptops_valid(client):
     response = client.get("/api/compare?ids=1,2")
     assert response.status_code == 200
@@ -164,10 +309,35 @@ def test_compare_laptops_invalid(client):
     assert r2.status_code == 400
 
 
-def test_admin_unanswered(client):
+# =============================================================================
+# 10. GET /admin/unanswered & POST /admin/unanswered/<id>/resolve
+# =============================================================================
+
+def test_admin_unanswered_html(client):
+    # Akses biasa merender template admin_unanswered.html
     response = client.get("/admin/unanswered")
+    assert response.status_code == 200
+    assert b"Daftar Pertanyaan Belum Terjawab" in response.data
+
+
+def test_admin_unanswered_json(client):
+    # Akses dengan Accept: application/json mengembalikan JSON
+    response = client.get("/admin/unanswered", headers={"Accept": "application/json"})
     assert response.status_code == 200
     data = response.get_json()
     assert data["success"] is True
     assert "total" in data
     assert isinstance(data["data"], list)
+
+
+def test_admin_unanswered_resolve(client):
+    # Tandai pertanyaan ID 1 sebagai reviewed
+    response = client.post("/admin/unanswered/1/resolve")
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["success"] is True
+    assert data["status_tinjauan"] == "reviewed"
+
+    # Query dengan ID fiktif -> 404
+    r_not_found = client.post("/admin/unanswered/999999/resolve")
+    assert r_not_found.status_code == 404

@@ -1,5 +1,6 @@
 """
-File entry point untuk menjalankan server aplikasi Flask GamerGear.
+Entry point untuk menjalankan aplikasi Flask GamerGear.
+Menjalankan server pada port 5000 dengan mode debug aktif.
 """
 
 import os
