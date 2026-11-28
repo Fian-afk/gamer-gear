@@ -43,3 +43,6 @@ desktop.ini
 
 *.tmp
 *.temp
+
+# Machine Learning Models
+models/
