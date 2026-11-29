@@ -4,34 +4,60 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Admin - Unanswered Queries | GamerGear</title>
+
+    <!-- Google Fonts: Plus Jakarta Sans & Space Grotesk -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700;800&display=swap" rel="stylesheet">
+
     <!-- Tailwind CSS CDN -->
     <script src="https://cdn.tailwindcss.com"></script>
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
-    <style>
-        @import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap');
-        body {
-            font-family: 'Inter', sans-serif;
-            background-color: #0b0f19;
-            color: #e2e8f0;
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Plus Jakarta Sans"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+                        heading: ['"Space Grotesk"', 'sans-serif'],
+                    }
+                }
+            }
         }
-        .heading-font {
-            font-family: 'Rajdhani', sans-serif;
+    </script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+
+    <style>
+        .cv-grid {
+            background-image: linear-gradient(to right, rgba(51, 65, 85, 0.15) 1px, transparent 1px),
+                              linear-gradient(to bottom, rgba(51, 65, 85, 0.15) 1px, transparent 1px);
+            background-size: 36px 36px;
         }
     </style>
 </head>
-<body class="min-h-screen flex flex-col">
-    <!-- Navbar -->
-    <header class="border-b border-gray-800 bg-gray-900/90 backdrop-blur sticky top-0 z-50">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-            <div class="flex items-center space-x-3">
-                <a href="/" class="flex items-center space-x-2 text-cyan-400 font-bold text-xl heading-font tracking-wider">
-                    <i class="fa-solid fa-gamepad text-2xl text-cyan-400"></i>
-                    <span>GAMER<span class="text-purple-400">GEAR</span></span>
+<body class="min-h-screen flex flex-col bg-slate-950 text-slate-100 font-sans relative selection:bg-cyan-500 selection:text-slate-950">
+
+    <div class="absolute inset-0 cv-grid pointer-events-none opacity-40 z-0"></div>
+
+    <!-- Top Navbar -->
+    <header class="border-b border-slate-800/80 bg-slate-950/85 backdrop-blur-xl sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-20 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <a href="/" class="flex items-center gap-2.5">
+                    <span class="size-9 rounded-xl bg-gradient-to-br from-cyan-500 via-indigo-600 to-purple-600 p-0.5 flex items-center justify-center shadow-lg shadow-cyan-500/20">
+                        <span class="size-full bg-slate-950 rounded-[10px] flex items-center justify-center text-cyan-400">
+                            <i class="fa-solid fa-gamepad text-base"></i>
+                        </span>
+                    </span>
+                    <span class="font-heading font-black text-xl tracking-tight text-white">
+                        GAMER<span class="text-cyan-400">GEAR</span>
+                    </span>
                 </a>
-                <span class="px-2.5 py-0.5 text-xs font-semibold rounded bg-cyan-950 text-cyan-400 border border-cyan-800">Admin Panel</span>
+                <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-cyan-950 text-cyan-300 border border-cyan-800">
+                    Admin Moderation
+                </span>
             </div>
-            <div class="flex items-center space-x-4">
-                <a href="/" class="text-sm text-gray-400 hover:text-cyan-400 transition flex items-center space-x-1">
+            <div class="flex items-center gap-4">
+                <a href="/" class="text-xs sm:text-sm font-semibold text-slate-400 hover:text-cyan-400 transition flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:bg-slate-900">
                     <i class="fa-solid fa-arrow-left text-xs"></i>
                     <span>Kembali ke Beranda</span>
                 </a>
@@ -40,99 +66,99 @@
     </header>
 
     <!-- Main Content -->
-    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 relative z-10">
+        <!-- Header Panel -->
         <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
             <div>
-                <h1 class="text-3xl font-bold heading-font text-white flex items-center gap-3">
-                    <i class="fa-solid fa-circle-question text-cyan-400"></i>
+                <h1 class="font-heading font-black text-2xl sm:text-3xl text-white flex items-center gap-3">
+                    <span class="size-9 rounded-xl bg-cyan-950 border border-cyan-800 text-cyan-400 flex items-center justify-center text-base">
+                        <i class="fa-solid fa-circle-question"></i>
+                    </span>
                     Daftar Pertanyaan Belum Terjawab
                 </h1>
-                <p class="text-gray-400 text-sm mt-1">
-                    Daftar input pengguna yang belum dapat diproses sepenuhnya oleh Chatbot GamerGear untuk dievaluasi dan ditinjau.
+                <p class="text-slate-400 text-xs sm:text-sm mt-1 max-w-2xl">
+                    Log pertanyaan pengguna yang belum terjawab atau tidak dipahami oleh Chatbot AI untuk ditinjau dan dievaluasi kualitas jawabannya.
                 </p>
             </div>
             <div class="flex items-center gap-3">
-                <div class="bg-gray-800/80 border border-gray-700 rounded-lg px-4 py-2 text-sm text-gray-300">
-                    Total: <span class="font-bold text-cyan-400">{{ total }}</span> Query
+                <div class="bg-slate-900 border border-slate-800 rounded-xl px-4 py-2 text-xs text-slate-300 font-mono shadow-sm">
+                    Total: <strong class="text-cyan-400 font-bold">{{ total }}</strong> Pertanyaan
                 </div>
-                <button onclick="window.location.reload()" class="bg-gray-800 hover:bg-gray-700 text-gray-200 px-3 py-2 rounded-lg text-sm border border-gray-700 transition flex items-center gap-2">
-                    <i class="fa-solid fa-arrows-rotate"></i>
-                    <span>Refresh</span>
+                <button onclick="window.location.reload()" class="bg-slate-900 hover:bg-slate-850 text-slate-300 px-3.5 py-2 rounded-xl text-xs border border-slate-800 hover:border-slate-700 transition flex items-center gap-2 shadow-sm">
+                    <i class="fa-solid fa-arrows-rotate text-xs"></i>
+                    <span>Muat Ulang</span>
                 </button>
             </div>
         </div>
 
-        <!-- Table Container -->
-        <div class="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden shadow-2xl">
-            <div class="overflow-x-auto">
-                <table class="min-w-full divide-y divide-gray-800 text-left text-sm text-gray-300">
-                    <thead class="bg-gray-800/60 text-xs uppercase font-semibold text-gray-400">
-                        <tr>
-                            <th scope="col" class="px-6 py-4">ID</th>
-                            <th scope="col" class="px-6 py-4">Waktu</th>
-                            <th scope="col" class="px-6 py-4">Pertanyaan Pengguna</th>
-                            <th scope="col" class="px-6 py-4">Intent Terdekat</th>
-                            <th scope="col" class="px-6 py-4">Status</th>
-                            <th scope="col" class="px-6 py-4 text-center">Aksi</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-gray-800" id="queryTableBody">
-                        {% if queries %}
-                            {% for q in queries %}
-                            <tr class="hover:bg-gray-800/40 transition" id="row-{{ q.id }}">
-                                <td class="px-6 py-4 font-mono text-cyan-400 text-xs">#{{ q.id }}</td>
-                                <td class="px-6 py-4 text-xs text-gray-400 whitespace-nowrap">{{ q.waktu }}</td>
-                                <td class="px-6 py-4 font-medium text-gray-100 max-w-md">
-                                    <div class="break-words">{{ q.pertanyaan }}</div>
-                                </td>
-                                <td class="px-6 py-4 text-xs">
-                                    <span class="px-2.5 py-1 rounded-full bg-purple-950/70 border border-purple-800/50 text-purple-300">
-                                        {{ q.intent_terdekat or 'tidak diketahui' }}
-                                    </span>
-                                </td>
-                                <td class="px-6 py-4 text-xs whitespace-nowrap" id="status-col-{{ q.id }}">
-                                    {% if q.status_tinjauan == 'reviewed' %}
-                                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-950/70 border border-emerald-800/60 text-emerald-300">
-                                            <i class="fa-solid fa-circle-check text-[10px]"></i> Reviewed
-                                        </span>
-                                    {% else %}
-                                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-950/70 border border-amber-800/60 text-amber-300">
-                                            <i class="fa-solid fa-clock text-[10px]"></i> Pending
-                                        </span>
-                                    {% endif %}
-                                </td>
-                                <td class="px-6 py-4 text-center whitespace-nowrap">
-                                    {% if q.status_tinjauan != 'reviewed' %}
-                                        <button onclick="resolveQuery({{ q.id }})" id="btn-{{ q.id }}" class="bg-cyan-600 hover:bg-cyan-500 text-white text-xs px-3 py-1.5 rounded-md font-medium transition shadow-sm hover:shadow-cyan-500/20 flex items-center gap-1.5 mx-auto">
-                                            <i class="fa-solid fa-check"></i>
-                                            <span>Tandai Selesai</span>
-                                        </button>
-                                    {% else %}
-                                        <span class="text-xs text-gray-500 italic">Selesai</span>
-                                    {% endif %}
-                                </td>
-                            </tr>
-                            {% endfor %}
-                        {% else %}
-                            <tr>
-                                <td colspan="6" class="px-6 py-12 text-center text-gray-500">
-                                    <i class="fa-regular fa-folder-open text-3xl mb-2 block"></i>
-                                    Tidak ada pertanyaan yang belum terjawab.
-                                </td>
-                            </tr>
-                        {% endif %}
-                    </tbody>
-                </table>
-            </div>
+        <!-- Card Grid Layout (Bukan Tag Table HTML Konvensional) -->
+        <div class="space-y-3" id="query-card-list">
+            {% if queries %}
+                {% for q in queries %}
+                <div id="row-{{ q.id }}" class="p-5 rounded-2xl border border-slate-800/90 bg-slate-900/80 backdrop-blur-md shadow-lg hover:border-cyan-500/30 transition-all flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+                    <div class="flex items-start gap-4 flex-1">
+                        <span class="px-2.5 py-1 rounded-lg bg-slate-950 font-mono text-cyan-400 text-xs border border-slate-800 shrink-0 mt-0.5">
+                            #{{ q.id }}
+                        </span>
+                        <div class="space-y-1.5 flex-1">
+                            <p class="text-sm font-semibold text-white leading-relaxed">
+                                "{{ q.pertanyaan }}"
+                            </p>
+                            <div class="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                                <span class="flex items-center gap-1">
+                                    <i class="fa-regular fa-clock text-[10px]"></i>
+                                    <span>{{ q.waktu }}</span>
+                                </span>
+                                <span>•</span>
+                                <span class="px-2 py-0.5 rounded-full bg-purple-950/70 border border-purple-800/50 text-purple-300 text-[11px]">
+                                    Intent: {{ q.intent_terdekat or 'unknown' }}
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center gap-3 w-full md:w-auto justify-between md:justify-end shrink-0 pt-3 md:pt-0 border-t md:border-t-0 border-slate-800">
+                        <div id="status-col-{{ q.id }}">
+                            {% if q.status_tinjauan == 'reviewed' %}
+                                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-950/80 border border-emerald-800/70 text-emerald-300 text-xs font-semibold">
+                                    <i class="fa-solid fa-circle-check text-[10px]"></i> Ditinjau
+                                </span>
+                            {% else %}
+                                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-950/80 border border-amber-800/70 text-amber-300 text-xs font-semibold">
+                                    <i class="fa-solid fa-clock text-[10px]"></i> Menunggu
+                                </span>
+                            {% endif %}
+                        </div>
+
+                        <div id="action-col-{{ q.id }}">
+                            {% if q.status_tinjauan != 'reviewed' %}
+                                <button onclick="resolveQuery({{ q.id }})" id="btn-{{ q.id }}" class="py-2 px-4 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold transition shadow-md shadow-cyan-600/20 flex items-center gap-1.5">
+                                    <i class="fa-solid fa-check"></i>
+                                    <span>Tandai Ditinjau</span>
+                                </button>
+                            {% else %}
+                                <span class="text-xs text-slate-500 italic px-2">Selesai</span>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            {% else %}
+                <div class="p-16 text-center text-slate-500 bg-slate-900/40 rounded-3xl border border-slate-800/80">
+                    <i class="fa-regular fa-folder-open text-4xl mb-3 block text-slate-600"></i>
+                    <h3 class="text-base font-bold text-white mb-1">Semua Pertanyaan Sudah Ditinjau</h3>
+                    <p class="text-xs text-slate-400">Tidak ada pertanyaan baru yang membutuhkan peninjauan saat ini.</p>
+                </div>
+            {% endif %}
         </div>
     </main>
 
     <!-- Footer -->
-    <footer class="border-t border-gray-800 py-6 text-center text-xs text-gray-500">
-        &copy; 2026 GamerGear Portal. All rights reserved.
+    <footer class="border-t border-slate-900 py-6 text-center text-xs text-slate-600">
+        &copy; 2026 GamerGear Admin Panel. All rights reserved.
     </footer>
 
-    <!-- Script AJAX untuk Resolve -->
+    <!-- AJAX Handler untuk Resolve Pertanyaan -->
     <script>
         async function resolveQuery(queryId) {
             const btn = document.getElementById(`btn-${queryId}`);
@@ -153,21 +179,23 @@
                 const data = await response.json();
                 if (response.ok && data.success) {
                     const statusCol = document.getElementById(`status-col-${queryId}`);
+                    const actionCol = document.getElementById(`action-col-${queryId}`);
+
                     if (statusCol) {
                         statusCol.innerHTML = `
-                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-950/70 border border-emerald-800/60 text-emerald-300">
-                                <i class="fa-solid fa-circle-check text-[10px]"></i> Reviewed
+                            <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-950/80 border border-emerald-800/70 text-emerald-300 text-xs font-semibold">
+                                <i class="fa-solid fa-circle-check text-[10px]"></i> Ditinjau
                             </span>
                         `;
                     }
-                    if (btn) {
-                        btn.parentElement.innerHTML = `<span class="text-xs text-gray-500 italic">Selesai</span>`;
+                    if (actionCol) {
+                        actionCol.innerHTML = `<span class="text-xs text-slate-500 italic px-2">Selesai</span>`;
                     }
                 } else {
                     alert('Gagal menandai query: ' + (data.error || 'Terjadi kesalahan'));
                     if (btn) {
                         btn.disabled = false;
-                        btn.innerHTML = `<i class="fa-solid fa-check"></i> <span>Tandai Selesai</span>`;
+                        btn.innerHTML = `<i class="fa-solid fa-check"></i> <span>Tandai Ditinjau</span>`;
                     }
                 }
             } catch (err) {
@@ -175,7 +203,7 @@
                 alert('Terjadi kesalahan jaringan.');
                 if (btn) {
                     btn.disabled = false;
-                    btn.innerHTML = `<i class="fa-solid fa-check"></i> <span>Tandai Selesai</span>`;
+                    btn.innerHTML = `<i class="fa-solid fa-check"></i> <span>Tandai Ditinjau</span>`;
                 }
             }
         }

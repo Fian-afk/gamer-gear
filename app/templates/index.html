@@ -1,808 +1,810 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="id" class="scroll-smooth">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>GamerGear - Portal Analisis & Rekomendasi Laptop Gaming AI</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
-  <style>
-    :root {
-      --bg-dark: #0b0f19;
-      --bg-card: #131b2e;
-      --bg-input: #1b2640;
-      --border-color: #27375a;
-      --primary: #6366f1;
-      --primary-hover: #4f46e5;
-      --accent: #06b6d4;
-      --accent-glow: rgba(6, 182, 212, 0.25);
-      --success: #10b981;
-      --warning: #f59e0b;
-      --danger: #ef4444;
-      --text-main: #f8fafc;
-      --text-muted: #94a3b8;
-    }
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GamerGear - Portal Analisis, Cek Kompatibilitas & Rekomendasi Laptop Gaming AI</title>
 
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: 'Plus Jakarta Sans', sans-serif;
-      background-color: var(--bg-dark);
-      color: var(--text-main);
-      line-height: 1.6;
-      min-height: 100vh;
-    }
+    <!-- Google Fonts: Plus Jakarta Sans & Space Grotesk -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700;800&display=swap" rel="stylesheet">
 
-    /* HEADER */
-    header {
-      background: rgba(11, 15, 25, 0.85);
-      backdrop-filter: blur(12px);
-      border-bottom: 1px solid var(--border-color);
-      position: sticky;
-      top: 0;
-      z-index: 50;
-      padding: 1rem 2rem;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-      font-family: 'Space Grotesk', sans-serif;
-      font-size: 1.5rem;
-      font-weight: 700;
-      background: linear-gradient(135deg, #06b6d4, #6366f1, #ec4899);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      text-decoration: none;
-    }
-    .badge-tag {
-      background: rgba(99, 102, 241, 0.2);
-      border: 1px solid var(--primary);
-      color: #c7d2fe;
-      font-size: 0.7rem;
-      padding: 0.2rem 0.5rem;
-      border-radius: 999px;
-      font-weight: 600;
-    }
-    nav a {
-      color: var(--text-muted);
-      text-decoration: none;
-      margin-left: 1.5rem;
-      font-size: 0.95rem;
-      font-weight: 500;
-      transition: color 0.2s;
-    }
-    nav a:hover, nav a.active {
-      color: var(--accent);
-    }
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Plus Jakarta Sans"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+                        heading: ['"Space Grotesk"', 'sans-serif'],
+                    },
+                    colors: {
+                        slate: {
+                            950: '#070a13',
+                            900: '#0d1322',
+                            850: '#11182c',
+                            800: '#1b253e',
+                            700: '#273658',
+                        },
+                        accent: {
+                            cyan: '#06b6d4',
+                            indigo: '#6366f1',
+                            purple: '#a855f7',
+                            emerald: '#10b981',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
 
-    /* CONTAINER & TABS */
-    .container {
-      max-width: 1200px;
-      margin: 2rem auto;
-      padding: 0 1.5rem 4rem 1.5rem;
-    }
-    .hero {
-      text-align: center;
-      margin-bottom: 2.5rem;
-    }
-    .hero h1 {
-      font-family: 'Space Grotesk', sans-serif;
-      font-size: 2.5rem;
-      margin-bottom: 0.75rem;
-    }
-    .hero p {
-      color: var(--text-muted);
-      max-width: 650px;
-      margin: 0 auto;
-    }
+    <!-- FontAwesome 6 CDN -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 
-    .tabs {
-      display: flex;
-      gap: 0.5rem;
-      background: #111827;
-      padding: 0.4rem;
-      border-radius: 12px;
-      border: 1px solid var(--border-color);
-      margin-bottom: 2rem;
-      overflow-x: auto;
-    }
-    .tab-btn {
-      flex: 1;
-      min-width: 140px;
-      padding: 0.75rem 1rem;
-      border: none;
-      background: transparent;
-      color: var(--text-muted);
-      font-family: inherit;
-      font-size: 0.9rem;
-      font-weight: 600;
-      border-radius: 8px;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 0.5rem;
-      transition: all 0.2s;
-    }
-    .tab-btn.active {
-      background: var(--primary);
-      color: #fff;
-      box-shadow: 0 4px 12px rgba(99, 102, 241, 0.35);
-    }
+    <!-- Chart.js CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
-    /* CARD & FORMS */
-    .card {
-      background: var(--bg-card);
-      border: 1px solid var(--border-color);
-      border-radius: 16px;
-      padding: 2rem;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
-      display: none;
-    }
-    .card.active { display: block; animation: fadeIn 0.3s ease; }
+    <!-- Gaya Kustom Bertema Gaming High-Tech -->
+    <style>
+        /* Hairline Grid & Background Glow */
+        .cv-grid {
+            background-image: linear-gradient(to right, rgba(51, 65, 85, 0.15) 1px, transparent 1px),
+                              linear-gradient(to bottom, rgba(51, 65, 85, 0.15) 1px, transparent 1px);
+            background-size: 40px 40px;
+        }
 
-    @keyframes fadeIn {
-      from { opacity: 0; transform: translateY(6px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
+        .glow-radial-cyan {
+            background: radial-gradient(circle at 50% 0%, rgba(6, 182, 212, 0.15) 0%, transparent 60%);
+        }
 
-    .card-title {
-      font-size: 1.35rem;
-      margin-bottom: 0.5rem;
-      display: flex;
-      align-items: center;
-      gap: 0.6rem;
-    }
-    .card-subtitle {
-      color: var(--text-muted);
-      font-size: 0.9rem;
-      margin-bottom: 1.5rem;
-    }
+        .glow-radial-indigo {
+            background: radial-gradient(circle at 80% 30%, rgba(99, 102, 241, 0.12) 0%, transparent 50%);
+        }
 
-    .form-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-      gap: 1.25rem;
-      margin-bottom: 1.5rem;
-    }
-    .form-group {
-      display: flex;
-      flex-direction: column;
-      gap: 0.4rem;
-    }
-    .form-group label {
-      font-size: 0.85rem;
-      font-weight: 600;
-      color: #cbd5e1;
-    }
-    .form-control {
-      background: var(--bg-input);
-      border: 1px solid var(--border-color);
-      border-radius: 8px;
-      padding: 0.75rem 1rem;
-      color: #fff;
-      font-family: inherit;
-      font-size: 0.95rem;
-      outline: none;
-      transition: border-color 0.2s, box-shadow 0.2s;
-    }
-    .form-control:focus {
-      border-color: var(--accent);
-      box-shadow: 0 0 0 3px var(--accent-glow);
-    }
+        /* Tombol Sweep Highlight Effect (Provably Aesthetic) */
+        .cv-sweep {
+            position: relative;
+            overflow: hidden;
+            transition: all 0.3s cubic-bezier(0.2, 1, 0.3, 1);
+        }
+        .cv-sweep::after {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: linear-gradient(105deg, transparent 30%, rgba(255, 255, 255, 0.25) 50%, transparent 70%);
+            transform: translateX(-120%);
+            transition: transform 0.65s cubic-bezier(0.65, 0, 0.35, 1);
+            pointer-events: none;
+        }
+        .cv-sweep:hover::after {
+            transform: translateX(120%);
+        }
 
-    .btn {
-      background: var(--primary);
-      color: white;
-      border: none;
-      padding: 0.8rem 1.5rem;
-      border-radius: 8px;
-      font-size: 0.95rem;
-      font-weight: 600;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 0.5rem;
-      transition: all 0.2s;
-    }
-    .btn:hover {
-      background: var(--primary-hover);
-      transform: translateY(-1px);
-    }
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #070a13;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #1e293b;
+            border-radius: 999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #334155;
+        }
 
-    /* RESULT BOX */
-    .result-box {
-      margin-top: 1.5rem;
-      background: #0f172a;
-      border: 1px solid var(--border-color);
-      border-radius: 12px;
-      padding: 1.5rem;
-      display: none;
-    }
-    .result-box.show { display: block; animation: fadeIn 0.3s ease; }
-
-    /* CHATBOX */
-    .chat-container {
-      display: flex;
-      flex-direction: column;
-      height: 520px;
-      border: 1px solid var(--border-color);
-      border-radius: 12px;
-      overflow: hidden;
-      background: #0d1322;
-    }
-    .chat-messages {
-      flex: 1;
-      padding: 1.25rem;
-      overflow-y: auto;
-      display: flex;
-      flex-direction: column;
-      gap: 1rem;
-    }
-    .chat-bubble {
-      max-width: 80%;
-      padding: 0.9rem 1.2rem;
-      border-radius: 12px;
-      font-size: 0.92rem;
-      line-height: 1.5;
-      white-space: pre-wrap;
-    }
-    .chat-bubble.bot {
-      background: #1e293b;
-      align-self: flex-start;
-      border-left: 3px solid var(--accent);
-    }
-    .chat-bubble.user {
-      background: var(--primary);
-      color: #fff;
-      align-self: flex-end;
-    }
-    .chat-input-area {
-      padding: 1rem;
-      background: #111827;
-      border-top: 1px solid var(--border-color);
-      display: flex;
-      gap: 0.75rem;
-    }
-    .quick-prompts {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.5rem;
-      margin-bottom: 1rem;
-    }
-    .quick-btn {
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid var(--border-color);
-      color: #cbd5e1;
-      font-size: 0.78rem;
-      padding: 0.35rem 0.75rem;
-      border-radius: 999px;
-      cursor: pointer;
-      transition: all 0.2s;
-    }
-    .quick-btn:hover {
-      background: rgba(99, 102, 241, 0.2);
-      border-color: var(--primary);
-      color: #fff;
-    }
-
-    /* GRID LAPTOP CARDS */
-    .laptop-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-      gap: 1.25rem;
-      margin-top: 1.5rem;
-    }
-    .laptop-card {
-      background: #151f38;
-      border: 1px solid var(--border-color);
-      border-radius: 12px;
-      padding: 1.25rem;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      transition: transform 0.2s, border-color 0.2s;
-    }
-    .laptop-card:hover {
-      transform: translateY(-2px);
-      border-color: var(--accent);
-    }
-    .laptop-card h4 {
-      font-size: 1.05rem;
-      margin-bottom: 0.4rem;
-      color: #fff;
-    }
-    .laptop-card .price {
-      font-size: 1.2rem;
-      font-weight: 700;
-      color: var(--accent);
-      margin-bottom: 0.75rem;
-    }
-    .spec-list {
-      font-size: 0.85rem;
-      color: #94a3b8;
-      display: flex;
-      flex-direction: column;
-      gap: 0.25rem;
-      margin-bottom: 1rem;
-    }
-
-    /* TABLES */
-    .table-responsive {
-      overflow-x: auto;
-      margin-top: 1rem;
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.9rem;
-    }
-    th, td {
-      padding: 0.75rem 1rem;
-      text-align: left;
-      border-bottom: 1px solid var(--border-color);
-    }
-    th {
-      background: #111827;
-      color: #94a3b8;
-      font-weight: 600;
-    }
-    tr:hover td {
-      background: rgba(255, 255, 255, 0.02);
-    }
-  </style>
+        /* R-Dropdown Custom Styles (Matching Website Color Palette) */
+        .r-dropdown-container,
+        .r-combobox-wrapper {
+            position: relative;
+            width: 100%;
+        }
+        .r-dropdown-container.is-open,
+        .r-combobox-wrapper.is-open {
+            z-index: 60 !important;
+        }
+        .r-dropdown-panel {
+            z-index: 9999 !important;
+            transform-origin: top center;
+            background: rgba(13, 19, 34, 0.85) !important;
+            backdrop-filter: blur(20px) !important;
+            -webkit-backdrop-filter: blur(20px) !important;
+            border: 1px solid rgba(51, 65, 85, 0.8) !important;
+            box-shadow: 0 20px 45px -10px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(255, 255, 255, 0.08) !important;
+        }
+        .r-dropdown-panel.open {
+            display: block !important;
+            animation: rDropdownEnter 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        @keyframes rDropdownEnter {
+            from {
+                opacity: 0;
+                transform: scale(0.97) translateY(-4px);
+            }
+            to {
+                opacity: 1;
+                transform: scale(1) translateY(0);
+            }
+        }
+        .r-dropdown-item {
+            transition: background-color 0.15s ease, color 0.15s ease;
+        }
+        .r-dropdown-item:active {
+            transform: scale(0.98);
+        }
+    </style>
 </head>
-<body>
+<body class="bg-slate-950 text-slate-100 font-sans antialiased min-h-screen relative selection:bg-cyan-500 selection:text-slate-950">
 
-  <!-- HEADER -->
-  <header>
-    <a href="/" class="brand">
-      <span>⚡ GamerGear</span>
-      <span class="badge-tag">AI Flask Engine</span>
-    </a>
-    <nav>
-      <a href="#predict" onclick="switchTab('tab-predict')">Estimasi Harga</a>
-      <a href="#recommend" onclick="switchTab('tab-recommend')">Rekomendasi</a>
-      <a href="#sentiment" onclick="switchTab('tab-sentiment')">Sentimen & Klaster</a>
-      <a href="#compare" onclick="switchTab('tab-compare')">Komparasi</a>
-      <a href="#chat" onclick="switchTab('tab-chat')">Chatbot AI</a>
-      <a href="#admin" onclick="switchTab('tab-admin')">Admin</a>
-    </nav>
-  </header>
+    <!-- Toast Notification Container -->
+    <div id="toast-container" class="fixed top-20 right-5 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
 
-  <!-- MAIN CONTAINER -->
-  <div class="container">
-    <div class="hero">
-      <h1>Portal Cerdas Spesifikasi & Rekomendasi Laptop Gaming</h1>
-      <p>Didukung algoritma Machine Learning Regresi Random Forest, analisis sentimen NLP, klaster keluhan, dan chatbot rule-based interaktif.</p>
-    </div>
-
-    <!-- NAVIGATION TABS -->
-    <div class="tabs">
-      <button class="tab-btn active" onclick="switchTab('tab-predict', this)">💰 Estimasi Harga ML</button>
-      <button class="tab-btn" onclick="switchTab('tab-recommend', this)">🎯 Rekomendasi Budget</button>
-      <button class="tab-btn" onclick="switchTab('tab-sentiment', this)">📊 Sentimen & Klaster</button>
-      <button class="tab-btn" onclick="switchTab('tab-compare', this)">⚖️ Komparasi Laptop</button>
-      <button class="tab-btn" onclick="switchTab('tab-chat', this)">🤖 Chatbot Assistant</button>
-      <button class="tab-btn" onclick="switchTab('tab-admin', this)">📋 Log Unanswered</button>
-    </div>
-
-    <!-- TAB 1: PREDICT PRICE -->
-    <div id="tab-predict" class="card active">
-      <h3 class="card-title">💰 Estimasi Harga Wajar Laptop (POST /api/predict)</h3>
-      <p class="card-subtitle">Masukkan spesifikasi teknis untuk memprediksi harga wajar laptop menggunakan model machine learning.</p>
-
-      <form id="form-predict" onsubmit="handlePredict(event)">
-        <div class="form-grid">
-          <div class="form-group">
-            <label>RAM (GB)</label>
-            <input type="number" id="pred-ram" class="form-control" value="16" required min="4" max="128">
-          </div>
-          <div class="form-group">
-            <label>Storage SSD (GB)</label>
-            <input type="number" id="pred-ssd" class="form-control" value="512" required min="128" max="4096">
-          </div>
-          <div class="form-group">
-            <label>Ukuran Layar (Inci)</label>
-            <input type="number" step="0.1" id="pred-layar" class="form-control" value="15.6" required>
-          </div>
-          <div class="form-group">
-            <label>Refresh Rate (Hz)</label>
-            <input type="number" id="pred-hz" class="form-control" value="144" required min="60" max="360">
-          </div>
-          <div class="form-group">
-            <label>Tier Performa (1.0 - 5.5)</label>
-            <select id="pred-tier" class="form-control">
-              <option value="1.5">Tier 1.5 - Entry Level (Iris Xe / Vega)</option>
-              <option value="2.0">Tier 2.0 - Budget Gaming (GTX 1650)</option>
-              <option value="2.5" selected>Tier 2.5 - Mainstream (RTX 2050 / RTX 3050)</option>
-              <option value="3.0">Tier 3.0 - Mid Gaming (RTX 4050 / RTX 3060)</option>
-              <option value="3.5">Tier 3.5 - High Performance (RTX 4060)</option>
-              <option value="4.5">Tier 4.5 - Enthusiast (RTX 4070 / RTX 4080)</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label>Harga Listing Toko (Opsional untuk Cek Skor Value)</label>
-            <input type="text" id="pred-listing" class="form-control" placeholder="Contoh: 15.000.000 atau 15jt">
-          </div>
-        </div>
-        <button type="submit" class="btn">🚀 Hitung Estimasi Harga</button>
-      </form>
-
-      <div id="pred-result" class="result-box">
-        <h4 style="color: var(--accent); margin-bottom: 0.5rem;">Hasil Prediksi Harga Wajar</h4>
-        <div style="font-size: 1.8rem; font-weight: 700; color: #10b981;" id="pred-val-rupiah">Rp 0</div>
-        <div id="pred-val-deal" style="margin-top: 0.5rem; font-size: 0.95rem; color: #cbd5e1;"></div>
-      </div>
-    </div>
-
-    <!-- TAB 2: RECOMMENDATION -->
-    <div id="tab-recommend" class="card">
-      <h3 class="card-title">🎯 Rekomendasi Laptop Gaming Berdasarkan Budget (GET /api/recommend)</h3>
-      <p class="card-subtitle">Cari laptop terbaik sesuai anggaran maksimalmu dari database SQLite GamerGear.</p>
-
-      <form id="form-recommend" onsubmit="handleRecommend(event)" style="display: flex; gap: 0.75rem; max-width: 500px;">
-        <input type="text" id="rec-budget" class="form-control" placeholder="Contoh: 15 juta, 15000000, atau 12jt" required>
-        <button type="submit" class="btn">Cari Laptop</button>
-      </form>
-
-      <div id="rec-message" style="margin-top: 1rem; color: #94a3b8; font-size: 0.9rem;"></div>
-      <div id="rec-grid" class="laptop-grid"></div>
-    </div>
-
-    <!-- TAB 3: SENTIMENT & CLUSTERS -->
-    <div id="tab-sentiment" class="card">
-      <h3 class="card-title">📊 Analisis Sentimen Aspek & Klaster Keluhan</h3>
-      <p class="card-subtitle">Rekapitulasi ulasan komunitas dari tabel sentiment_results dan complaint_clusters.</p>
-
-      <div style="margin-bottom: 2rem;">
-        <button class="btn" onclick="loadSentimentAndClusters()">🔄 Muat Data Sentimen & Klaster</button>
-      </div>
-
-      <div id="sentiment-summary-box" style="margin-bottom: 2rem;"></div>
-
-      <h4 style="margin-bottom: 0.75rem; color: var(--accent);">⚠️ 4 Klaster Keluhan Teratas (K-Means + TruncatedSVD)</h4>
-      <div id="clusters-container" class="laptop-grid"></div>
-    </div>
-
-    <!-- TAB 4: COMPARE -->
-    <div id="tab-compare" class="card">
-      <h3 class="card-title">⚖️ Komparasi Spesifikasi Laptop (GET /api/compare)</h3>
-      <p class="card-subtitle">Bandingkan 2 atau lebih laptop secara berdampingan.</p>
-
-      <form id="form-compare" onsubmit="handleCompare(event)" style="display: flex; gap: 0.75rem; max-width: 500px; margin-bottom: 1.5rem;">
-        <input type="text" id="cmp-ids" class="form-control" value="1,2" placeholder="Masukkan ID laptop dipisahkan koma (misal: 1,2)" required>
-        <button type="submit" class="btn">Bandingkan</button>
-      </form>
-
-      <div id="cmp-analysis" style="margin-bottom: 1rem;"></div>
-      <div id="cmp-table-wrapper" class="table-responsive"></div>
-    </div>
-
-    <!-- TAB 5: CHATBOT -->
-    <div id="tab-chat" class="card">
-      <h3 class="card-title">🤖 Asisten Chatbot GamerGear (POST /api/chat)</h3>
-      <p class="card-subtitle">Konsultasikan kebutuhan spek game, bottleneck, dan rekomendasi laptop secara interaktif.</p>
-
-      <div class="quick-prompts">
-        <span style="font-size: 0.8rem; color: #94a3b8; align-self: center;">Coba tanya:</span>
-        <button class="quick-btn" onclick="sendQuickChat('Halo, fitur apa saja yang bisa dibantu?')">👋 Sapaan & Fitur</button>
-        <button class="quick-btn" onclick="sendQuickChat('Laptop i5 gen 12 RTX 3050 RAM 16GB kuat main Black Myth Wukong?')">🎮 Cek Game Wukong</button>
-        <button class="quick-btn" onclick="sendQuickChat('Rekomendasi laptop gaming budget 15 juta')">💰 Rekomendasi 15jt</button>
-        <button class="quick-btn" onclick="sendQuickChat('Mending RTX 3050 vs RTX 4060?')">⚖️ Bandingkan GPU</button>
-        <button class="quick-btn" onclick="sendQuickChat('Apakah Core i3 gen 10 dan RTX 4070 bakal bottleneck?')">⚡ Cek Bottleneck</button>
-      </div>
-
-      <div class="chat-container">
-        <div class="chat-messages" id="chat-messages">
-          <div class="chat-bubble bot">Halo! Saya GamerGear AI Assistant. Mau cek spek game favorit, cari rekomendasi laptop, atau bandingkan komponen? Silakan tanyakan ya! 👋</div>
-        </div>
-        <form class="chat-input-area" onsubmit="handleChatSubmit(event)">
-          <input type="text" id="chat-input" class="form-control" placeholder="Ketik pertanyaanmu di sini..." autocomplete="off" required>
-          <button type="submit" class="btn">Kirim</button>
-        </form>
-      </div>
-    </div>
-
-    <!-- TAB 6: ADMIN LOG UNANSWERED -->
-    <div id="tab-admin" class="card">
-      <h3 class="card-title">📋 Log Pertanyaan Belum Terjawab (GET /admin/unanswered)</h3>
-      <p class="card-subtitle">Daftar query dari pengguna yang tidak dipahami oleh mesin chatbot untuk bahan evaluasi tim kurasi.</p>
-
-      <div style="margin-bottom: 1rem; display: flex; gap: 0.5rem;">
-        <button class="btn" onclick="loadUnanswered('all')">Tampilkan Semua</button>
-        <button class="btn" style="background: #334155;" onclick="loadUnanswered('pending')">Hanya Status Pending</button>
-      </div>
-
-      <div class="table-responsive">
-        <table>
-          <thead>
-            <tr>
-              <th>ID</th>
-              <th>Waktu</th>
-              <th>Pertanyaan</th>
-              <th>Intent Terdekat</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-          <tbody id="unanswered-tbody">
-            <tr><td colspan="5" style="text-align: center; color: #94a3b8;">Klik tombol di atas untuk memuat log.</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
-
-  </div>
-
-  <script>
-    // Tab switcher
-    function switchTab(tabId, element) {
-      document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
-      document.querySelectorAll('.card').forEach(card => card.classList.remove('active'));
-      
-      const targetCard = document.getElementById(tabId);
-      if (targetCard) targetCard.classList.add('active');
-
-      if (element) {
-        element.classList.add('active');
-      } else {
-        const btn = Array.from(document.querySelectorAll('.tab-btn')).find(b => b.getAttribute('onclick').includes(tabId));
-        if (btn) btn.classList.add('active');
-      }
-    }
-
-    // 1. Predict Price
-    async function handlePredict(e) {
-      e.preventDefault();
-      const payload = {
-        ram_gb: document.getElementById('pred-ram').value,
-        ssd_gb: document.getElementById('pred-ssd').value,
-        layar_inci: document.getElementById('pred-layar').value,
-        refresh_rate: document.getElementById('pred-hz').value,
-        tier_performa: document.getElementById('pred-tier').value,
-        harga_listing: document.getElementById('pred-listing').value
-      };
-
-      try {
-        const res = await fetch('/api/predict', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-        const data = await res.json();
-        if (data.success) {
-          const resBox = document.getElementById('pred-result');
-          document.getElementById('pred-val-rupiah').innerText = data.harga_prediksi_formatted;
-          
-          let dealText = `Tier Performa: ${data.features_used.tier_performa} | RAM: ${data.features_used.ram_gb}GB | SSD: ${data.features_used.ssd_gb}GB`;
-          if (data.skor_value !== null) {
-            dealText += `<br><strong>Skor Value:</strong> ${data.skor_value} (Status: <em>${data.status_value}</em>)`;
-          }
-          document.getElementById('pred-val-deal').innerHTML = dealText;
-          resBox.classList.add('show');
-        } else {
-          alert('Error: ' + data.error);
-        }
-      } catch (err) {
-        alert('Terjadi kesalahan jaringan: ' + err);
-      }
-    }
-
-    // 2. Recommend Laptops
-    async function handleRecommend(e) {
-      e.preventDefault();
-      const budget = document.getElementById('rec-budget').value;
-      const msgBox = document.getElementById('rec-message');
-      const grid = document.getElementById('rec-grid');
-      msgBox.innerText = 'Mencari rekomendasi...';
-      grid.innerHTML = '';
-
-      try {
-        const res = await fetch(`/api/recommend?budget=${encodeURIComponent(budget)}`);
-        const result = await res.json();
-        if (result.success) {
-          msgBox.innerText = result.message;
-          grid.innerHTML = result.data.map(lap => `
-            <div class="laptop-card">
-              <div>
-                <h4>${lap.nama}</h4>
-                <div class="price">${lap.harga_listing_formatted}</div>
-                <div class="spec-list">
-                  <div>⚙️ <strong>CPU:</strong> ${lap.cpu}</div>
-                  <div>🎮 <strong>GPU:</strong> ${lap.gpu}</div>
-                  <div>💾 <strong>RAM/SSD:</strong> ${lap.ram_gb}GB / ${lap.ssd_gb}GB</div>
-                  <div>🖥️ <strong>Layar:</strong> ${lap.layar_inci}" (${lap.refresh_rate}Hz)</div>
-                </div>
-              </div>
-              <div style="font-size: 0.8rem; color: #10b981; border-top: 1px solid #27375a; padding-top: 0.5rem;">
-                Skor Value: ${lap.skor_value ?? '-'} | Tier: ${lap.tier_performa ?? '-'}
-              </div>
-            </div>
-          `).join('');
-        } else {
-          msgBox.innerText = 'Error: ' + result.error;
-        }
-      } catch (err) {
-        msgBox.innerText = 'Kesalahan: ' + err;
-      }
-    }
-
-    // 3. Sentiment & Clusters
-    async function loadSentimentAndClusters() {
-      try {
-        const [resSent, resClust] = await Promise.all([
-          fetch('/api/sentiment/all'),
-          fetch('/api/clusters')
-        ]);
-        const dataSent = await resSent.json();
-        const dataClust = await resClust.json();
-
-        // Render Sentiment
-        if (dataSent.success) {
-          const s = dataSent.ringkasan_sentimen;
-          const p = dataSent.persentase;
-          document.getElementById('sentiment-summary-box').innerHTML = `
-            <div style="background: #151f38; padding: 1.25rem; border-radius: 12px; border: 1px solid var(--border-color);">
-              <h4 style="margin-bottom: 0.75rem;">Distribusi Sentimen Ulasan Komunitas (Total: ${dataSent.total_ulasan} ulasan)</h4>
-              <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
-                <div style="flex: 1; min-width: 150px; background: rgba(16, 185, 129, 0.15); border: 1px solid #10b981; border-radius: 8px; padding: 0.75rem; text-align: center;">
-                  <div style="color: #10b981; font-weight: 700; font-size: 1.3rem;">${s.positif} (${p.positif}%)</div>
-                  <div style="font-size: 0.85rem; color: #cbd5e1;">Sentimen Positif</div>
-                </div>
-                <div style="flex: 1; min-width: 150px; background: rgba(148, 163, 184, 0.15); border: 1px solid #94a3b8; border-radius: 8px; padding: 0.75rem; text-align: center;">
-                  <div style="color: #94a3b8; font-weight: 700; font-size: 1.3rem;">${s.netral} (${p.netral}%)</div>
-                  <div style="font-size: 0.85rem; color: #cbd5e1;">Sentimen Netral</div>
-                </div>
-                <div style="flex: 1; min-width: 150px; background: rgba(239, 68, 68, 0.15); border: 1px solid #ef4444; border-radius: 8px; padding: 0.75rem; text-align: center;">
-                  <div style="color: #ef4444; font-weight: 700; font-size: 1.3rem;">${s.negatif} (${p.negatif}%)</div>
-                  <div style="font-size: 0.85rem; color: #cbd5e1;">Sentimen Negatif</div>
-                </div>
-              </div>
-            </div>
-          `;
-        }
-
-        // Render Clusters
-        if (dataClust.success) {
-          document.getElementById('clusters-container').innerHTML = dataClust.data.map(c => `
-            <div class="laptop-card">
-              <div>
-                <span class="badge-tag" style="background: rgba(239, 68, 68, 0.2); border-color: #ef4444; color: #fca5a5;">
-                  Klaster #${c.cluster_no} • ${c.jumlah_ulasan} Kasus
+    <!-- ========================================================================= -->
+    <!-- 1. TOP NAVIGATION BAR (STICKY)                                            -->
+    <!-- ========================================================================= -->
+    <header class="sticky top-0 z-40 border-b border-slate-800/80 bg-slate-950/85 backdrop-blur-xl transition-all">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-20 flex items-center justify-between">
+            <!-- Brand Logo -->
+            <a href="/" class="flex items-center gap-2.5 sm:gap-3 group">
+                <span class="size-9 sm:size-10 rounded-xl bg-gradient-to-br from-cyan-500 via-indigo-600 to-purple-600 p-0.5 flex items-center justify-center shadow-lg shadow-cyan-500/20 group-hover:scale-105 transition-transform">
+                    <span class="size-full bg-slate-950 rounded-[10px] flex items-center justify-center text-cyan-400">
+                        <i class="fa-solid fa-gamepad text-lg sm:text-xl"></i>
+                    </span>
                 </span>
-                <h4 style="margin-top: 0.6rem;">${c.label}</h4>
-                <p style="font-size: 0.85rem; color: #94a3b8; margin-top: 0.4rem;">
-                  <strong>Kata Kunci:</strong> ${c.kata_kunci_str}
+                <div class="flex flex-col">
+                    <span class="font-heading font-black text-xl sm:text-2xl tracking-tight bg-gradient-to-r from-white via-slate-100 to-slate-400 bg-clip-text text-transparent">
+                        GAMER<span class="text-cyan-400">GEAR</span>
+                    </span>
+                    <span class="text-[9px] font-bold tracking-widest uppercase text-indigo-400 -mt-1">
+                        AI Performance Lab
+                    </span>
+                </div>
+            </a>
+
+            <!-- Quick Navigation Links (Desktop) -->
+            <nav class="hidden md:flex items-center gap-1 lg:gap-2">
+                <a href="#cek-game" class="px-3.5 py-2 text-xs lg:text-sm font-semibold text-slate-300 hover:text-cyan-400 rounded-lg hover:bg-slate-900/60 transition">
+                    <i class="fa-solid fa-crosshairs mr-1.5 text-cyan-400"></i> Cek Game
+                </a>
+                <a href="#katalog" class="px-3.5 py-2 text-xs lg:text-sm font-semibold text-slate-300 hover:text-cyan-400 rounded-lg hover:bg-slate-900/60 transition">
+                    <i class="fa-solid fa-laptop mr-1.5 text-indigo-400"></i> Katalog
+                </a>
+                <a href="#cek-harga" class="px-3.5 py-2 text-xs lg:text-sm font-semibold text-slate-300 hover:text-cyan-400 rounded-lg hover:bg-slate-900/60 transition">
+                    <i class="fa-solid fa-calculator mr-1.5 text-purple-400"></i> Cek Harga
+                </a>
+                <a href="#analitik" class="px-3.5 py-2 text-xs lg:text-sm font-semibold text-slate-300 hover:text-cyan-400 rounded-lg hover:bg-slate-900/60 transition">
+                    <i class="fa-solid fa-chart-simple mr-1.5 text-emerald-400"></i> Analitik
+                </a>
+                <a href="/admin/unanswered" class="px-3 py-1.5 text-xs font-semibold text-amber-300 hover:text-white rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 transition ml-2">
+                    <i class="fa-solid fa-shield-halved mr-1"></i> Admin Log
+                </a>
+            </nav>
+
+            <!-- Action Button: Wishlist Counter -->
+            <div class="flex items-center gap-3">
+                <button onclick="openWishlistModal()" class="cv-sweep relative flex items-center gap-2.5 px-4 py-2 sm:py-2.5 rounded-xl border border-slate-700 bg-slate-900 hover:border-cyan-500/50 hover:bg-slate-850 text-white shadow-md shadow-slate-950 transition">
+                    <i class="fa-solid fa-bookmark text-rose-400 text-sm"></i>
+                    <span class="text-xs sm:text-sm font-bold">Wishlist</span>
+                    <span class="wishlist-count-badge hidden px-2 py-0.5 rounded-full text-[11px] font-black bg-rose-500 text-white shadow">0</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Background Subtle Grids & Glow Layers -->
+    <div class="absolute inset-0 cv-grid pointer-events-none opacity-40 z-0"></div>
+    <div class="absolute top-0 left-1/2 -translate-x-1/2 w-full max-w-7xl h-[600px] glow-radial-cyan pointer-events-none z-0"></div>
+    <div class="absolute top-96 right-0 w-[500px] h-[500px] glow-radial-indigo pointer-events-none z-0"></div>
+
+    <main class="relative z-10">
+
+        <!-- ========================================================================= -->
+        <!-- 2. HERO & PANEL CEK KOMPATIBILITAS GAME (FITUR UTAMA)                     -->
+        <!-- ========================================================================= -->
+        <section id="cek-game" class="pt-8 sm:pt-14 pb-16 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
+            <!-- Hero Eyebrow & Title -->
+            <div class="text-center max-w-3xl mx-auto mb-10 sm:mb-14">
+                <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-cyan-950/70 border border-cyan-800/80 text-cyan-300 text-xs font-bold uppercase tracking-wider mb-4 shadow-sm">
+                    <span class="size-2 rounded-full bg-cyan-400 animate-ping"></span>
+                    <span>Game Benchmark & Smart Upgrade AI</span>
+                </div>
+                <h1 class="font-heading font-black text-3xl sm:text-5xl lg:text-6xl text-white tracking-tight leading-none mb-4">
+                    Kuat Main Game Apa Laptopmu? <span class="bg-gradient-to-r from-cyan-400 via-indigo-400 to-purple-400 bg-clip-text text-transparent">Cek Seketika.</span>
+                </h1>
+                <p class="text-sm sm:text-base text-slate-400 leading-relaxed max-w-2xl mx-auto">
+                    Ketahui apakah spesifikasi laptop atau PC milikmu sanggup menjalankan game incaran pada setelan grafis rata kanan, atau temukan rekomendasi laptop upgrade terbaik dengan skor value tertinggi.
                 </p>
-              </div>
             </div>
-          `).join('');
-        }
-      } catch (err) {
-        alert('Gagal memuat data: ' + err);
-      }
-    }
 
-    // 4. Compare Laptops
-    async function handleCompare(e) {
-      e.preventDefault();
-      const ids = document.getElementById('cmp-ids').value;
-      const anlBox = document.getElementById('cmp-analysis');
-      const tblBox = document.getElementById('cmp-table-wrapper');
-      anlBox.innerHTML = 'Memuat komparasi...';
+            <!-- Form Cek Kompatibilitas -->
+            <div class="max-w-4xl mx-auto rounded-3xl border border-slate-800/90 bg-slate-900/80 backdrop-blur-2xl p-6 sm:p-10 shadow-2xl relative z-10">
+                <div class="absolute inset-0 rounded-3xl overflow-hidden pointer-events-none -z-10">
+                    <div class="absolute -top-24 -right-24 size-48 rounded-full bg-cyan-500/10 blur-3xl"></div>
+                    <div class="absolute -bottom-24 -left-24 size-48 rounded-full bg-indigo-500/10 blur-3xl"></div>
+                </div>
 
-      try {
-        const res = await fetch(`/api/compare?ids=${encodeURIComponent(ids)}`);
-        const data = await res.json();
-        if (data.success) {
-          const a = data.analysis;
-          anlBox.innerHTML = `
-            <div style="background: #111827; padding: 1rem; border-radius: 8px; border: 1px solid var(--border-color); font-size: 0.9rem;">
-              <div>🏆 <strong>Termurah:</strong> ${a.cheapest.nama} (${a.cheapest.harga})</div>
-              <div>⚡ <strong>Performa Tertinggi:</strong> ${a.highest_performance.nama} (Tier ${a.highest_performance.tier_performa})</div>
-              <div>💎 <strong>Value Terbaik:</strong> ${a.best_value.nama} (Skor Value ${a.best_value.skor_value})</div>
+                <form id="form-check-game" class="relative z-10 space-y-6">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                        <!-- Input Game -->
+                        <div class="col-span-full">
+                            <label class="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-2 flex items-center justify-between">
+                                <span><i class="fa-solid fa-gamepad text-cyan-400 mr-1.5"></i> Game yang Ingin Dimainkan *</span>
+                                <span class="text-[10px] text-slate-400 font-normal">Pilih dari dropdown atau ketik nama game</span>
+                            </label>
+                            <div class="relative r-combobox-wrapper" id="wrapper-check-game">
+                                <input type="text" id="check-game-name" autocomplete="off" placeholder="Contoh: Black Myth: Wukong, Valorant, GTA V, Cyberpunk 2077..." required
+                                    class="w-full px-4 py-3.5 pr-10 rounded-xl bg-slate-950 border border-slate-700/80 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition">
+                                <button type="button" class="r-searchable-chevron absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-cyan-400 focus:outline-none transition-colors" tabindex="-1">
+                                    <i class="fa-solid fa-chevron-down r-dropdown-icon text-xs transition-transform duration-200"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Input CPU -->
+                        <div>
+                            <label class="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-2 flex items-center justify-between">
+                                <span><i class="fa-solid fa-microchip text-indigo-400 mr-1.5"></i> Prosesor (CPU)</span>
+                                <span class="text-[10px] text-slate-400 font-normal">Pilih / ketik</span>
+                            </label>
+                            <div class="relative r-combobox-wrapper" id="wrapper-check-cpu">
+                                <input type="text" id="check-cpu-name" autocomplete="off" placeholder="Pilih atau ketik CPU (cth: Core i5-12450H, Ryzen 5 7535HS...)"
+                                    class="w-full px-4 py-3.5 pr-10 rounded-xl bg-slate-950 border border-slate-700/80 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 transition">
+                                <button type="button" class="r-searchable-chevron absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-indigo-400 focus:outline-none transition-colors" tabindex="-1">
+                                    <i class="fa-solid fa-chevron-down r-dropdown-icon text-xs transition-transform duration-200"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Input GPU -->
+                        <div>
+                            <label class="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-2 flex items-center justify-between">
+                                <span><i class="fa-solid fa-tv text-purple-400 mr-1.5"></i> Kartu Grafis (GPU)</span>
+                                <span class="text-[10px] text-slate-400 font-normal">Pilih / ketik</span>
+                            </label>
+                            <div class="relative r-combobox-wrapper" id="wrapper-check-gpu">
+                                <input type="text" id="check-gpu-name" autocomplete="off" placeholder="Pilih atau ketik GPU (cth: RTX 3050, RTX 4060, GTX 1650...)"
+                                    class="w-full px-4 py-3.5 pr-10 rounded-xl bg-slate-950 border border-slate-700/80 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-purple-400 focus:ring-1 focus:ring-purple-400 transition">
+                                <button type="button" class="r-searchable-chevron absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-purple-400 focus:outline-none transition-colors" tabindex="-1">
+                                    <i class="fa-solid fa-chevron-down r-dropdown-icon text-xs transition-transform duration-200"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Input RAM -->
+                        <div class="col-span-full sm:col-span-1">
+                            <label class="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">
+                                <i class="fa-solid fa-memory text-emerald-400 mr-1.5"></i> Kapasitas RAM (GB)
+                            </label>
+                            <select id="check-ram-gb" class="w-full px-4 py-3 rounded-xl bg-slate-950 border border-slate-700/80 text-white text-sm focus:outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400 transition">
+                                <option value="4">4 GB</option>
+                                <option value="8" selected>8 GB</option>
+                                <option value="12">12 GB</option>
+                                <option value="16">16 GB</option>
+                                <option value="24">24 GB</option>
+                                <option value="32">32 GB</option>
+                                <option value="64">64 GB</option>
+                            </select>
+                        </div>
+
+                        <!-- Action Submit -->
+                        <div class="col-span-full sm:col-span-1 flex items-end">
+                            <button type="submit" id="btn-check-game" class="cv-sweep w-full py-3.5 px-6 rounded-xl font-bold text-sm bg-gradient-to-r from-cyan-500 via-indigo-600 to-purple-600 hover:from-cyan-400 hover:to-indigo-500 text-white shadow-lg shadow-cyan-500/25 transition-all flex items-center justify-center gap-2">
+                                <i class="fa-solid fa-gamepad"></i>
+                                <span>Cek Kompatibilitas</span>
+                            </button>
+                        </div>
+                    </div>
+                </form>
             </div>
-          `;
 
-          tblBox.innerHTML = `
-            <table>
-              <thead>
-                <tr>
-                  <th>Fitur</th>
-                  ${data.data.map(l => `<th>${l.nama}</th>`).join('')}
-                </tr>
-              </thead>
-              <tbody>
-                <tr><td>Harga Listing</td>${data.data.map(l => `<td><strong style="color:var(--accent);">${l.harga_listing_formatted}</strong></td>`).join('')}</tr>
-                <tr><td>Processor (CPU)</td>${data.data.map(l => `<td>${l.cpu}</td>`).join('')}</tr>
-                <tr><td>Grafis (GPU)</td>${data.data.map(l => `<td>${l.gpu}</td>`).join('')}</tr>
-                <tr><td>RAM & SSD</td>${data.data.map(l => `<td>${l.ram_gb}GB / ${l.ssd_gb}GB</td>`).join('')}</tr>
-                <tr><td>Layar & Hz</td>${data.data.map(l => `<td>${l.layar_inci}" ${l.refresh_rate}Hz</td>`).join('')}</tr>
-                <tr><td>Tier Performa</td>${data.data.map(l => `<td>${l.tier_performa} / 5.5</td>`).join('')}</tr>
-                <tr><td>Skor Value</td>${data.data.map(l => `<td>${l.skor_value}</td>`).join('')}</tr>
-              </tbody>
-            </table>
-          `;
-        } else {
-          anlBox.innerHTML = `<span style="color:#ef4444;">Error: ${data.error}</span>`;
-          tblBox.innerHTML = '';
-        }
-      } catch (err) {
-        anlBox.innerText = 'Error: ' + err;
-      }
-    }
+            <!-- Dynamic Result Area (Setelah Submit) -->
+            <div id="game-check-result" class="hidden mt-10 max-w-5xl mx-auto space-y-8 animate-fade-in">
+                <!-- Kartu Status Utama -->
+                <div id="check-status-card" class="p-6 sm:p-8 rounded-2xl border bg-slate-900/90 shadow-2xl backdrop-blur-md relative overflow-hidden">
+                    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-slate-800">
+                        <div>
+                            <div class="flex items-center gap-3 mb-1">
+                                <span id="check-game-name-badge" class="font-heading font-black text-2xl sm:text-3xl text-white"></span>
+                                <span id="check-status-badge"></span>
+                            </div>
+                            <p id="check-game-meta" class="text-xs text-slate-400"></p>
+                        </div>
+                        <div class="text-left md:text-right">
+                            <div class="text-[10px] uppercase font-bold tracking-widest text-slate-400">Estimasi Performa</div>
+                            <div id="check-performance-text" class="text-lg sm:text-xl font-black text-cyan-400 font-heading"></div>
+                        </div>
+                    </div>
 
-    // 5. Chatbot
-    async function handleChatSubmit(e) {
-      e.preventDefault();
-      const input = document.getElementById('chat-input');
-      const msg = input.value.trim();
-      if (!msg) return;
+                    <!-- Indikator 3 Komponen: CPU, GPU, RAM -->
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-6">
+                        <!-- CPU -->
+                        <div class="p-4 rounded-xl bg-slate-950/70 border border-slate-800 space-y-2">
+                            <div class="flex items-center gap-2 text-xs font-bold text-slate-300">
+                                <i class="fa-solid fa-microchip text-indigo-400"></i> Prosesor (CPU)
+                            </div>
+                            <div id="check-cpu-status"></div>
+                        </div>
 
-      appendChatMessage(msg, 'user');
-      input.value = '';
+                        <!-- GPU -->
+                        <div class="p-4 rounded-xl bg-slate-950/70 border border-slate-800 space-y-2">
+                            <div class="flex items-center gap-2 text-xs font-bold text-slate-300">
+                                <i class="fa-solid fa-tv text-purple-400"></i> Kartu Grafis (GPU)
+                            </div>
+                            <div id="check-gpu-status"></div>
+                        </div>
 
-      try {
-        const res = await fetch('/api/chat', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message: msg })
-        });
-        const data = await res.json();
-        if (data.success) {
-          appendChatMessage(data.response, 'bot');
-        } else {
-          appendChatMessage('Terjadi kendala: ' + data.error, 'bot');
-        }
-      } catch (err) {
-        appendChatMessage('Gagal terhubung ke chatbot: ' + err, 'bot');
-      }
-    }
+                        <!-- RAM -->
+                        <div class="p-4 rounded-xl bg-slate-950/70 border border-slate-800 space-y-2">
+                            <div class="flex items-center gap-2 text-xs font-bold text-slate-300">
+                                <i class="fa-solid fa-memory text-emerald-400"></i> Memori (RAM)
+                            </div>
+                            <div id="check-ram-status"></div>
+                        </div>
+                    </div>
+                </div>
 
-    function appendChatMessage(text, sender) {
-      const chatBox = document.getElementById('chat-messages');
-      const bubble = document.createElement('div');
-      bubble.className = `chat-bubble ${sender}`;
-      bubble.innerText = text;
-      chatBox.appendChild(bubble);
-      chatBox.scrollTop = chatBox.scrollHeight;
-    }
+                <!-- Bagian Rekomendasi Laptop Upgrade (Jika Tidak Kompatibel / Minimum) -->
+                <div id="check-upgrade-section" class="hidden space-y-4">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <h3 class="font-heading font-bold text-xl sm:text-2xl text-white flex items-center gap-2.5">
+                                <i class="fa-solid fa-arrow-trend-up text-cyan-400"></i>
+                                Rekomendasi Laptop Gaming untuk Game Ini
+                            </h3>
+                            <p class="text-xs text-slate-400 mt-0.5">
+                                Laptop pilihan yang telah memenuhi syarat game dengan skor value tertinggi untuk anggaranmu.
+                            </p>
+                        </div>
+                    </div>
+                    <div id="check-upgrade-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"></div>
+                </div>
+            </div>
+        </section>
 
-    function sendQuickChat(text) {
-      document.getElementById('chat-input').value = text;
-      document.querySelector('.chat-input-area button').click();
-    }
+        <!-- ========================================================================= -->
+        <!-- 3. PANEL FILTER & GRID KATALOG LAPTOP GAMING                              -->
+        <!-- ========================================================================= -->
+        <section id="katalog" class="py-16 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto border-t border-slate-900">
+            <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
+                <div>
+                    <div class="inline-flex items-center gap-2 text-cyan-400 text-xs font-bold tracking-widest uppercase mb-1">
+                        <i class="fa-solid fa-layer-group"></i> Katalog Terkurasi
+                    </div>
+                    <h2 class="font-heading font-black text-2xl sm:text-4xl text-white">
+                        Eksplorasi Laptop Gaming <span id="catalog-count" class="text-slate-400 text-lg sm:text-2xl font-normal"></span>
+                    </h2>
+                </div>
+            </div>
 
-    // 6. Admin Unanswered
-    async function loadUnanswered(status) {
-      const tbody = document.getElementById('unanswered-tbody');
-      tbody.innerHTML = '<tr><td colspan="5" style="text-align: center;">Memuat log...</td></tr>';
+            <!-- Baris Filter Interaktif -->
+            <div class="p-5 rounded-2xl border border-slate-800 bg-slate-900/70 backdrop-blur-md mb-8 space-y-4 relative z-30">
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+                    <!-- Filter Budget -->
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Batas Budget</label>
+                        <input type="text" id="filter-budget" placeholder="Cth: 15jt / 15000000"
+                            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white placeholder-slate-600 text-xs focus:outline-none focus:border-cyan-400">
+                    </div>
 
-      try {
-        const url = status && status !== 'all' ? `/admin/unanswered?status=${status}` : '/admin/unanswered';
-        const res = await fetch(url);
-        const data = await res.json();
-        if (data.success && data.data.length > 0) {
-          tbody.innerHTML = data.data.map(row => `
-            <tr>
-              <td>${row.id}</td>
-              <td style="font-size:0.8rem; color:#94a3b8;">${row.waktu.split('T')[0]} ${row.waktu.split('T')[1].slice(0,8)}</td>
-              <td><strong>${row.pertanyaan}</strong></td>
-              <td><span class="badge-tag">${row.intent_terdekat}</span></td>
-              <td><span style="color:#f59e0b;">${row.status_tinjauan}</span></td>
-            </tr>
-          `).join('');
-        } else {
-          tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; color:#10b981;">Tidak ada pertanyaan belum terjawab! 🎉</td></tr>';
-        }
-      } catch (err) {
-        tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color:#ef4444;">Error: ${err}</td></tr>`;
-      }
-    }
-  </script>
+                    <!-- Filter Merek -->
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Merek</label>
+                        <select id="filter-merek" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-cyan-400">
+                            <option value="">Semua Merek</option>
+                        </select>
+                    </div>
+
+                    <!-- Filter Min RAM -->
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Minimal RAM</label>
+                        <select id="filter-ram" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-cyan-400">
+                            <option value="">Semua RAM</option>
+                            <option value="8">Min 8 GB</option>
+                            <option value="16">Min 16 GB</option>
+                            <option value="32">Min 32 GB</option>
+                        </select>
+                    </div>
+
+                    <!-- Filter Urutan (Sort) -->
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Urutkan</label>
+                        <select id="filter-sort" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-cyan-400">
+                            <option value="skor_tertinggi" selected>Skor Tertinggi (Best Deal)</option>
+                            <option value="termurah">Harga Termurah</option>
+                            <option value="termahal">Harga Tertinggi</option>
+                        </select>
+                    </div>
+
+                    <!-- Pencarian Kata Kunci -->
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Pencarian</label>
+                        <div class="relative">
+                            <input type="text" id="filter-search" placeholder="Cari nama, CPU, GPU..."
+                                class="w-full pl-8 pr-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white placeholder-slate-600 text-xs focus:outline-none focus:border-cyan-400">
+                            <i class="fa-solid fa-magnifying-glass absolute left-3 top-3 text-slate-500 text-xs"></i>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="flex justify-end pt-2">
+                    <button id="btn-apply-filter" class="cv-sweep py-2 px-5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-md shadow-cyan-600/20">
+                        <i class="fa-solid fa-filter"></i> Terapkan Filter
+                    </button>
+                </div>
+            </div>
+
+            <!-- Loading Indicator -->
+            <div id="catalog-loading" class="py-16 text-center text-slate-400">
+                <i class="fa-solid fa-circle-notch fa-spin text-3xl text-cyan-400 mb-3 block"></i>
+                <span class="text-sm">Menyaring dan memuat laptop gaming...</span>
+            </div>
+
+            <!-- Empty State -->
+            <div id="catalog-empty" class="hidden py-16 text-center text-slate-400 bg-slate-900/40 rounded-2xl border border-slate-800 p-8">
+                <i class="fa-solid fa-box-open text-4xl text-slate-600 mb-3 block"></i>
+                <h4 class="text-base font-bold text-white mb-1">Tidak ada laptop yang cocok</h4>
+                <p class="text-xs text-slate-500 max-w-md mx-auto">Coba longgarkan batas budget atau ubah pilihan filter untuk menemukan laptop lainnya.</p>
+            </div>
+
+            <!-- Grid Produk Laptop -->
+            <div id="catalog-grid" class="relative z-10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 transition-opacity duration-200"></div>
+        </section>
+
+        <!-- ========================================================================= -->
+        <!-- 4. SIMULATOR CEK HARGA WAJAR (MACHINE LEARNING)                           -->
+        <!-- ========================================================================= -->
+        <section id="cek-harga" class="py-16 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto border-t border-slate-900">
+            <div class="max-w-4xl mx-auto">
+                <div class="text-center mb-10">
+                    <div class="inline-flex items-center gap-2 text-purple-400 text-xs font-bold tracking-widest uppercase mb-1">
+                        <i class="fa-solid fa-brain"></i> Machine Learning Valuation
+                    </div>
+                    <h2 class="font-heading font-black text-2xl sm:text-4xl text-white">
+                        Simulator Estimasi Harga Wajar
+                    </h2>
+                    <p class="text-xs sm:text-sm text-slate-400 mt-2 max-w-xl mx-auto">
+                        Model AI Random Forest Regressor terlatih memprediksi harga wajar dari spesifikasi laptop yang kamu incar, agar kamu tidak tertipu barang kemahalan (*overpriced*).
+                    </p>
+                </div>
+
+                <div class="p-6 sm:p-10 rounded-3xl border border-slate-800 bg-slate-900/80 backdrop-blur-xl shadow-2xl relative z-10">
+                    <form id="form-predict-price" class="space-y-6">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5">
+                            <!-- RAM -->
+                            <div>
+                                <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-2">RAM (GB) *</label>
+                                <select id="pred-ram" class="w-full px-4 py-3 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-purple-400">
+                                    <option value="8">8 GB</option>
+                                    <option value="16" selected>16 GB</option>
+                                    <option value="32">32 GB</option>
+                                    <option value="64">64 GB</option>
+                                </select>
+                            </div>
+
+                            <!-- SSD -->
+                            <div>
+                                <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-2">SSD Storage (GB) *</label>
+                                <select id="pred-ssd" class="w-full px-4 py-3 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-purple-400">
+                                    <option value="256">256 GB</option>
+                                    <option value="512" selected>512 GB</option>
+                                    <option value="1024">1024 GB (1 TB)</option>
+                                    <option value="2048">2048 GB (2 TB)</option>
+                                </select>
+                            </div>
+
+                            <!-- Ukuran Layar -->
+                            <div>
+                                <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-2">Ukuran Layar (Inci) *</label>
+                                <input type="number" id="pred-screen" step="0.1" value="15.6" min="12" max="18"
+                                    class="w-full px-4 py-3 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-purple-400">
+                            </div>
+
+                            <!-- Refresh Rate -->
+                            <div>
+                                <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-2">Refresh Rate (Hz) *</label>
+                                <select id="pred-refresh" class="w-full px-4 py-3 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-purple-400">
+                                    <option value="60">60 Hz</option>
+                                    <option value="120">120 Hz</option>
+                                    <option value="144" selected>144 Hz</option>
+                                    <option value="165">165 Hz</option>
+                                    <option value="240">240 Hz</option>
+                                </select>
+                            </div>
+
+                            <!-- Tier Performa -->
+                            <div>
+                                <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-2">Tier Performa *</label>
+                                <select id="pred-tier" class="w-full px-4 py-3 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-purple-400">
+                                    <option value="1.5">Tier 1.5 - Entry Level</option>
+                                    <option value="2.5" selected>Tier 2.5 - Budget Gaming (RTX 3050)</option>
+                                    <option value="3.5">Tier 3.5 - Mid-Range (RTX 4060)</option>
+                                    <option value="4.5">Tier 4.5 - High-End (RTX 4070)</option>
+                                    <option value="5.5">Tier 5.5 - Enthusiast Extreme</option>
+                                </select>
+                            </div>
+
+                            <!-- Harga Ditawarkan Toko -->
+                            <div>
+                                <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-2">
+                                    Harga Penawaran Toko <span class="text-[10px] text-slate-500 font-normal">(Opsional)</span>
+                                </label>
+                                <input type="text" id="pred-price" placeholder="Contoh: 17500000 / 17.5jt"
+                                    class="w-full px-4 py-3 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm placeholder-slate-600 focus:outline-none focus:border-purple-400">
+                            </div>
+                        </div>
+
+                        <div class="flex justify-center pt-2">
+                            <button type="submit" id="btn-predict" class="cv-sweep py-3.5 px-8 rounded-xl font-bold text-sm bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white shadow-lg shadow-purple-600/30 transition flex items-center gap-2">
+                                <i class="fa-solid fa-calculator"></i>
+                                <span>Hitung Estimasi Harga Wajar</span>
+                            </button>
+                        </div>
+                    </form>
+
+                    <!-- Dynamic Output Prediksi -->
+                    <div id="predict-result-box" class="hidden mt-8 pt-8 border-t border-slate-800 animate-fade-in">
+                        <div class="p-6 rounded-2xl bg-slate-950 border border-slate-800 flex flex-col md:flex-row items-center justify-between gap-6">
+                            <div class="text-center md:text-left">
+                                <span class="text-xs uppercase font-bold tracking-widest text-slate-400">Hasil Estimasi Harga Wajar AI:</span>
+                                <div id="res-pred-price" class="text-3xl sm:text-4xl font-heading font-black text-emerald-400 mt-1"></div>
+                            </div>
+                            <div id="res-comparison-group" class="hidden flex flex-col items-center md:items-end text-center md:text-right gap-1">
+                                <div id="res-status-badge"></div>
+                                <div class="text-xs text-slate-400 mt-1">
+                                    Harga Ditawarkan: <span id="res-listing-price" class="font-bold text-white"></span>
+                                </div>
+                                <div class="text-xs text-slate-400">
+                                    Selisih: <span id="res-diff-price"></span>
+                                </div>
+                            </div>
+                        </div>
+                        <p id="res-status-desc" class="text-xs text-slate-400 text-center mt-3"></p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ========================================================================= -->
+        <!-- 5. PANEL ANALITIK PASAR & KELUHAN PENGGUNA (CHART.JS)                     -->
+        <!-- ========================================================================= -->
+        <section id="analitik" class="py-16 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto border-t border-slate-900">
+            <div class="text-center mb-12">
+                <div class="inline-flex items-center gap-2 text-emerald-400 text-xs font-bold tracking-widest uppercase mb-1">
+                    <i class="fa-solid fa-chart-pie"></i> Market Intelligence
+                </div>
+                <h2 class="font-heading font-black text-2xl sm:text-4xl text-white">
+                    Analitik Pasar & Keluhan Pengguna
+                </h2>
+                <p class="text-xs sm:text-sm text-slate-400 mt-2 max-w-xl mx-auto">
+                    Visualisasi relasi harga terhadap performa, ringkasan sentimen ulasan YouTube, dan pengelompokan topik keluhan umum gamer.
+                </p>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                <!-- Grafik 1: Scatter Plot (Harga vs Performa) -->
+                <div class="col-span-full p-6 sm:p-8 rounded-3xl border border-slate-800 bg-slate-900/70 backdrop-blur-md shadow-xl">
+                    <div class="flex items-center justify-between mb-4">
+                        <div>
+                            <h3 class="font-heading font-bold text-lg text-white">Distribusi Harga Listing vs Skor Performa</h3>
+                            <p class="text-xs text-slate-400">Titik di sebelah kanan bawah merepresentasikan deal dengan performa tinggi pada harga paling kompetitif.</p>
+                        </div>
+                        <span class="size-8 rounded-lg bg-cyan-950 border border-cyan-800 text-cyan-400 flex items-center justify-center text-xs">
+                            <i class="fa-solid fa-chart-line"></i>
+                        </span>
+                    </div>
+                    <div class="h-[340px] w-full">
+                        <canvas id="chart-scatter-price-perf"></canvas>
+                    </div>
+                </div>
+
+                <!-- Grafik 2: Horizontal Bar (Sentimen per Aspek) -->
+                <div class="p-6 sm:p-8 rounded-3xl border border-slate-800 bg-slate-900/70 backdrop-blur-md shadow-xl flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center justify-between mb-4">
+                            <div>
+                                <h3 class="font-heading font-bold text-lg text-white">Sentimen Ulasan Pengguna (Per Aspek)</h3>
+                                <p class="text-xs text-slate-400">Agregasi proporsi sentimen positif, netral, dan negatif dari ribuan ulasan komunitas.</p>
+                            </div>
+                            <span class="size-8 rounded-lg bg-emerald-950 border border-emerald-800 text-emerald-400 flex items-center justify-center text-xs">
+                                <i class="fa-solid fa-comments"></i>
+                            </span>
+                        </div>
+                        <div class="h-[280px] w-full">
+                            <canvas id="chart-sentiment-overview"></canvas>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Grafik 3: Bar Chart (Klaster Keluhan) -->
+                <div class="p-6 sm:p-8 rounded-3xl border border-slate-800 bg-slate-900/70 backdrop-blur-md shadow-xl flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center justify-between mb-4">
+                            <div>
+                                <h3 class="font-heading font-bold text-lg text-white">Klaster Keluhan Pengguna Laptop</h3>
+                                <p class="text-xs text-slate-400">Hasil klastering algoritma K-Means terhadap keluhan yang paling sering muncul.</p>
+                            </div>
+                            <span class="size-8 rounded-lg bg-purple-950 border border-purple-800 text-purple-400 flex items-center justify-center text-xs">
+                                <i class="fa-solid fa-triangle-exclamation"></i>
+                            </span>
+                        </div>
+                        <div class="h-[280px] w-full">
+                            <canvas id="chart-clusters"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="border-t border-slate-900 bg-slate-950 py-10 px-4 text-center text-xs text-slate-500">
+        <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div class="flex items-center gap-2">
+                <span class="font-heading font-bold text-white text-sm">GAMER<span class="text-cyan-400">GEAR</span></span>
+                <span>— Portal Kecerdasan Buatan Pemilihan Laptop Gaming</span>
+            </div>
+            <div>
+                &copy; 2026 GamerGear Project. Dikembangkan untuk Praktik Aplikasi Web.
+            </div>
+        </div>
+    </footer>
+
+    <!-- ========================================================================= -->
+    <!-- 6. MODAL DETAIL PRODUK & SENTIMEN                                         -->
+    <!-- ========================================================================= -->
+    <div id="product-detail-modal" class="hidden fixed inset-0 z-50 overflow-y-auto bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl relative animate-fade-in max-h-[90vh] overflow-y-auto">
+            <button onclick="closeProductDetail()" class="absolute top-5 right-5 text-slate-400 hover:text-white size-8 rounded-full bg-slate-800 flex items-center justify-center transition">
+                <i class="fa-solid fa-xmark text-sm"></i>
+            </button>
+
+            <div>
+                <span id="modal-laptop-brand" class="text-[10px] font-bold tracking-widest text-cyan-400 uppercase bg-cyan-950 px-2.5 py-0.5 rounded border border-cyan-800"></span>
+                <h3 id="modal-laptop-title" class="font-heading font-black text-xl sm:text-2xl text-white mt-2"></h3>
+                <div class="flex items-baseline gap-3 mt-3">
+                    <span id="modal-laptop-price" class="text-2xl font-black text-cyan-400 font-mono"></span>
+                    <span class="text-xs text-slate-400">Harga Estimasi Wajar AI: <strong id="modal-laptop-pred-price" class="text-slate-200 font-mono"></strong></span>
+                </div>
+            </div>
+
+            <!-- Spesifikasi Grid -->
+            <div class="mt-6">
+                <h4 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">Rincian Komponen</h4>
+                <div id="modal-laptop-specs" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5"></div>
+            </div>
+
+            <!-- Sentimen Analisis Chart di Modal -->
+            <div class="mt-6 pt-6 border-t border-slate-800">
+                <h4 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Sentimen Ulasan Komunitas</h4>
+                <div id="modal-sentiment-fallback-note" class="hidden mb-3 p-2.5 rounded-lg bg-amber-950/40 border border-amber-800/60 text-[11px] text-amber-300 flex items-center gap-2">
+                    <i class="fa-solid fa-circle-info"></i>
+                    <span>Ulasan spesifik model ini belum tersedia; menampilkan data agregasi sentimen pasar global.</span>
+                </div>
+                <div class="h-44 w-full">
+                    <canvas id="chart-modal-sentiment"></canvas>
+                </div>
+            </div>
+
+            <div class="mt-6 flex justify-end">
+                <button onclick="closeProductDetail()" class="px-5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold transition">
+                    Tutup
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- 7. MODAL WISHLIST & PERBANDINGAN                                          -->
+    <!-- ========================================================================= -->
+    <div id="wishlist-modal" class="hidden fixed inset-0 z-50 overflow-y-auto bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-3xl max-w-5xl w-full p-6 sm:p-8 shadow-2xl relative animate-fade-in max-h-[92vh] overflow-y-auto">
+            <button onclick="closeWishlistModal()" class="absolute top-5 right-5 text-slate-400 hover:text-white size-8 rounded-full bg-slate-800 flex items-center justify-center transition">
+                <i class="fa-solid fa-xmark text-sm"></i>
+            </button>
+
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 pb-4 border-b border-slate-800">
+                <div>
+                    <h3 class="font-heading font-black text-2xl text-white flex items-center gap-2">
+                        <i class="fa-solid fa-bookmark text-rose-400"></i> Wishlist & Komparasi
+                    </h3>
+                    <p class="text-xs text-slate-400 mt-0.5">Bandingkan langsung spesifikasi, harga, dan skor value laptop incaranmu secara berdampingan.</p>
+                </div>
+                <button onclick="clearWishlist()" class="text-xs text-slate-400 hover:text-rose-400 flex items-center gap-1.5 transition">
+                    <i class="fa-solid fa-trash-can"></i> Kosongkan Wishlist
+                </button>
+            </div>
+
+            <!-- Empty State Wishlist -->
+            <div id="wishlist-empty-state" class="hidden py-14 text-center text-slate-400">
+                <i class="fa-regular fa-bookmark text-4xl text-slate-600 mb-3 block"></i>
+                <h4 class="text-base font-bold text-white mb-1">Wishlist masih kosong</h4>
+                <p class="text-xs text-slate-500 max-w-sm mx-auto mb-4">Klik tombol ikon bookmark pada kartu laptop di katalog untuk menambahkannya ke perbandingan.</p>
+                <button onclick="closeWishlistModal()" class="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold transition">
+                    Jelajahi Katalog
+                </button>
+            </div>
+
+            <!-- Analisis Komparasi (Cheapest, Highest Perf, Best Value) -->
+            <div id="wishlist-analysis-box" class="hidden"></div>
+
+            <!-- Grid Perbandingan Kolom -->
+            <div id="wishlist-compare-container"></div>
+        </div>
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- 8. FLOATING WIDGET CHATBOT "SPEC ADVISOR"                                 -->
+    <!-- ========================================================================= -->
+    <div class="fixed bottom-6 right-6 z-40">
+        <!-- Kotak Chat Terbuka -->
+        <div id="chatbot-box" class="hidden mb-4 w-[350px] sm:w-[400px] h-[520px] rounded-3xl border border-slate-700 bg-slate-900/95 backdrop-blur-2xl shadow-2xl flex flex-col overflow-hidden animate-fade-in">
+            <!-- Header Chat -->
+            <div class="p-4 bg-gradient-to-r from-cyan-950 via-slate-900 to-indigo-950 border-b border-slate-800 flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <span class="size-8 rounded-xl bg-cyan-500 text-slate-950 flex items-center justify-center font-bold text-sm shadow">
+                        <i class="fa-solid fa-robot"></i>
+                    </span>
+                    <div>
+                        <h4 class="font-bold text-white text-sm">GamerGear Spec Advisor</h4>
+                        <div class="flex items-center gap-1.5 text-[10px] text-emerald-400">
+                            <span class="size-1.5 rounded-full bg-emerald-400 animate-pulse"></span> Online & Siap Bantu
+                        </div>
+                    </div>
+                </div>
+                <button onclick="toggleChatWidget()" class="text-slate-400 hover:text-white size-7 rounded-lg bg-slate-800/60 flex items-center justify-center transition">
+                    <i class="fa-solid fa-minus text-xs"></i>
+                </button>
+            </div>
+
+            <!-- Quick Chips / Contoh Cepat -->
+            <div class="p-2.5 bg-slate-950/60 border-b border-slate-800/80 flex gap-1.5 overflow-x-auto text-[11px]">
+                <button onclick="sendQuickChip('RTX 3050 RAM 8GB kuat Wukong?')" class="px-2.5 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-cyan-300 whitespace-nowrap transition border border-slate-700">
+                    🎮 RTX 3050 kuat Wukong?
+                </button>
+                <button onclick="sendQuickChip('Rekomendasi budget 12 juta')" class="px-2.5 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-cyan-300 whitespace-nowrap transition border border-slate-700">
+                    💰 Budget 12 juta
+                </button>
+                <button onclick="sendQuickChip('RTX 4060 bottleneck i3?')" class="px-2.5 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-cyan-300 whitespace-nowrap transition border border-slate-700">
+                    ⚡ RTX 4060 bottleneck i3?
+                </button>
+            </div>
+
+            <!-- Pesan Riwayat Chat -->
+            <div id="chat-messages" class="flex-1 p-4 overflow-y-auto space-y-3 text-xs">
+                <!-- Sapaan Awal AI -->
+                <div class="flex items-start gap-2 max-w-[90%]">
+                    <span class="size-7 rounded-lg bg-cyan-950 border border-cyan-800 text-cyan-400 flex items-center justify-center text-xs shrink-0 mt-0.5">
+                        <i class="fa-solid fa-robot"></i>
+                    </span>
+                    <div class="rounded-2xl rounded-tl-sm bg-slate-800/90 border border-slate-700/60 p-3.5 text-xs text-slate-200 shadow-md leading-relaxed">
+                        Halo gamer! 👋 Aku <strong>GamerGear AI Advisor</strong>. Tanyakan kemampuan spek untuk game tertentu, rekomendasi laptop sesuai budget, atau perbandingan prosesor & kartu grafis!
+                    </div>
+                </div>
+            </div>
+
+            <!-- Form Input Chat -->
+            <form id="chat-form" class="p-3 bg-slate-950 border-t border-slate-800 flex items-center gap-2">
+                <input type="text" id="chat-user-input" placeholder="Ketik pertanyaan seputar spek..." autocomplete="off"
+                    class="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white placeholder-slate-500 text-xs focus:outline-none focus:border-cyan-400">
+                <button type="submit" id="chat-send-btn" class="p-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white text-xs font-bold transition shadow">
+                    <i class="fa-solid fa-paper-plane"></i>
+                </button>
+            </form>
+        </div>
+
+        <!-- Tombol Toggle Chatbot -->
+        <button id="chatbot-toggle-btn" onclick="toggleChatWidget()" class="cv-sweep size-14 rounded-2xl bg-gradient-to-br from-cyan-500 via-indigo-600 to-purple-600 text-white shadow-xl shadow-cyan-500/30 flex items-center justify-center text-xl hover:scale-105 active:scale-95 transition">
+            <i class="fa-solid fa-comment-dots"></i>
+        </button>
+    </div>
+
+    <!-- Script Logika Frontend GamerGear -->
+    <script src="/static/js/main.js"></script>
 </body>
 </html>
