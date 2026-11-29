@@ -1418,6 +1418,29 @@ function formatChatMarkdown(text) {
 // 10.5 Custom R-Dropdown Component Engine (GamerGear Dark Slate & Cyan Theme)
 // =============================================================================
 
+function positionDropdownPanel(panel, anchor) {
+    const rect = anchor.getBoundingClientRect();
+    panel.style.position = "fixed";
+    panel.style.left = `${rect.left}px`;
+    panel.style.top = `${rect.bottom + 6}px`;
+    panel.style.right = "auto";
+    panel.style.width = `${rect.width}px`;
+    panel.style.marginTop = "0";
+    panel.dropdownAnchor = anchor;
+    document.body.appendChild(panel);
+}
+
+function repositionOpenDropdowns() {
+    document.querySelectorAll(".r-dropdown-panel.open").forEach(panel => {
+        if (panel.dropdownAnchor && panel.dropdownAnchor.isConnected) {
+            const rect = panel.dropdownAnchor.getBoundingClientRect();
+            panel.style.left = `${rect.left}px`;
+            panel.style.top = `${rect.bottom + 6}px`;
+            panel.style.width = `${rect.width}px`;
+        }
+    });
+}
+
 function closeAllCustomDropdowns() {
     document.querySelectorAll(".r-dropdown-panel.open").forEach(panel => {
         panel.classList.remove("open");
@@ -1452,20 +1475,16 @@ function initCustomDropdown(selectEl) {
     const selectedOption = options.find(o => o.selected) || options[0];
     const initialText = selectedOption ? selectedOption.textContent : "Pilih opsi";
 
-    // Samakan style trigger dengan input Cek Game jika check-ram-gb
-    const isGameForm = selectEl.id === "check-ram-gb";
-    const triggerClasses = isGameForm
-        ? "flex min-h-[50px] w-full items-center justify-between gap-2 rounded-xl border border-slate-700/80 bg-slate-950 px-4 py-3.5 text-left text-sm font-medium text-slate-100 hover:border-emerald-400/60 focus:outline-none focus:ring-1 focus:ring-emerald-400/30 transition-all duration-150"
-        : "flex min-h-[42px] w-full items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-left text-xs font-medium text-slate-100 hover:border-cyan-500/60 focus:outline-none focus:ring-1 focus:ring-cyan-500/30 transition-all duration-150";
+    const triggerClasses = "flex min-h-[50px] w-full items-center justify-between gap-2 rounded-xl border border-slate-700/80 bg-slate-950 px-4 py-3.5 text-left text-sm font-medium text-slate-100 hover:border-cyan-400/70 focus:outline-none transition-all duration-150";
 
     container.innerHTML = `
         <button type="button" class="r-dropdown-trigger ${triggerClasses}">
             <span class="r-dropdown-label truncate text-slate-200">${initialText}</span>
             <i class="fa-solid fa-chevron-down r-dropdown-icon text-xs text-slate-400 transition-transform duration-200"></i>
         </button>
-        <div class="r-dropdown-panel hidden absolute left-0 right-0 top-full mt-1.5 z-[999] max-h-60 overflow-y-auto rounded-xl p-1.5 custom-scrollbar">
+        <div class="r-dropdown-panel hidden absolute left-0 right-0 top-full mt-1.5 z-[999] max-h-[300px] overflow-y-auto rounded-xl p-1.5 custom-scrollbar">
             ${options.map(opt => `
-                <div class="r-dropdown-item group relative flex min-h-[38px] w-full cursor-pointer select-none items-center justify-between rounded-lg px-3 py-2 text-left text-xs sm:text-sm font-medium transition-colors ${opt.selected ? 'bg-cyan-500/15 text-cyan-400 font-semibold' : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'}" data-value="${opt.value}">
+                <div class="r-dropdown-item group relative flex min-h-[46px] w-full cursor-pointer select-none items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors ${opt.selected ? 'bg-slate-800 text-white font-semibold' : 'text-slate-300'}" data-value="${opt.value}">
                     <span class="truncate">${opt.textContent}</span>
                     ${opt.selected ? '<i class="fa-solid fa-check text-xs text-cyan-400 shrink-0 ml-2"></i>' : ''}
                 </div>
@@ -1486,7 +1505,7 @@ function initCustomDropdown(selectEl) {
             container.classList.add("is-open");
             container.style.zIndex = "60";
 
-            // Dropdown selalu membuka ke bawah tepat di bawah select trigger
+            positionDropdownPanel(panel, triggerBtn);
             panel.classList.remove("hidden");
             panel.classList.add("open");
             icon.classList.add("rotate-180", "text-cyan-400");
@@ -1501,9 +1520,9 @@ function initCustomDropdown(selectEl) {
             selectEl.value = val;
             labelSpan.textContent = item.querySelector("span").textContent;
 
-            container.querySelectorAll(".r-dropdown-item").forEach(i => {
+            panel.querySelectorAll(".r-dropdown-item").forEach(i => {
                 const isCur = i.getAttribute("data-value") === val;
-                i.className = `r-dropdown-item group relative flex min-h-[38px] w-full cursor-pointer select-none items-center justify-between rounded-lg px-3 py-2 text-left text-xs sm:text-sm font-medium transition-colors ${isCur ? 'bg-cyan-500/15 text-cyan-400 font-semibold' : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'}`;
+                i.className = `r-dropdown-item group relative flex min-h-[46px] w-full cursor-pointer select-none items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors ${isCur ? 'bg-slate-800 text-white font-semibold' : 'text-slate-300'}`;
                 const checkIcon = i.querySelector(".fa-check");
                 if (isCur && !checkIcon) {
                     const chk = document.createElement("i");
@@ -1548,7 +1567,7 @@ function initSearchableDropdown(inputEl, items = []) {
     let panel = container.querySelector(".r-dropdown-panel");
     if (!panel) {
         panel = document.createElement("div");
-        panel.className = "r-dropdown-panel hidden absolute left-0 right-0 top-full mt-1.5 z-[999] max-h-60 overflow-y-auto rounded-xl p-1.5 custom-scrollbar";
+        panel.className = "r-dropdown-panel hidden absolute left-0 right-0 top-full mt-1.5 z-[999] max-h-[300px] overflow-y-auto rounded-xl p-1.5 custom-scrollbar";
         container.appendChild(panel);
     }
 
@@ -1576,7 +1595,7 @@ function initSearchableDropdown(inputEl, items = []) {
         panel.innerHTML = filtered.map(item => {
             const isSelected = (currentVal && item.toLowerCase() === currentVal);
             return `
-                <div class="r-dropdown-item group relative flex min-h-[38px] w-full cursor-pointer select-none items-center justify-between rounded-lg px-3 py-2 text-left text-xs sm:text-sm font-medium transition-colors ${isSelected ? 'bg-cyan-500/15 text-cyan-400 font-semibold' : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'}" data-value="${escapeHTML(item)}">
+                <div class="r-dropdown-item group relative flex min-h-[46px] w-full cursor-pointer select-none items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors ${isSelected ? 'bg-slate-800 text-white font-semibold' : 'text-slate-300'}" data-value="${escapeHTML(item)}">
                     <span class="truncate">${escapeHTML(item)}</span>
                     ${isSelected ? '<i class="fa-solid fa-check text-xs text-cyan-400 shrink-0 ml-2"></i>' : ''}
                 </div>
@@ -1603,7 +1622,7 @@ function initSearchableDropdown(inputEl, items = []) {
         container.classList.add("is-open");
         container.style.zIndex = "60";
 
-        // Dropdown selalu membuka ke bawah tepat di bawah input
+        positionDropdownPanel(panel, inputEl);
         panel.classList.remove("hidden");
         panel.classList.add("open");
         if (icon) icon.classList.add("rotate-180", "text-cyan-400");
@@ -1654,6 +1673,25 @@ function initAllCustomDropdowns() {
 // =============================================================================
 
 document.addEventListener("DOMContentLoaded", () => {
+    window.addEventListener("scroll", repositionOpenDropdowns, true);
+    window.addEventListener("resize", repositionOpenDropdowns);
+
+    const screenInput = document.getElementById("pred-screen");
+    document.querySelectorAll("[data-screen-step]").forEach(button => {
+        button.addEventListener("click", () => {
+            if (!(screenInput instanceof HTMLInputElement)) return;
+
+            if (button.dataset.screenStep === "up") {
+                screenInput.stepUp();
+            } else {
+                screenInput.stepDown();
+            }
+            screenInput.dispatchEvent(new Event("input", { bubbles: true }));
+            screenInput.dispatchEvent(new Event("change", { bubbles: true }));
+            screenInput.focus();
+        });
+    });
+
     // 1. Muat Wishlist dari LocalStorage
     loadWishlist();
 

@@ -98,6 +98,16 @@
             background: #334155;
         }
 
+        input[type="number"] {
+            -moz-appearance: textfield;
+            appearance: textfield;
+        }
+        input[type="number"]::-webkit-inner-spin-button,
+        input[type="number"]::-webkit-outer-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+
         /* R-Dropdown Custom Styles (Matching Website Color Palette) */
         .r-dropdown-container,
         .r-combobox-wrapper {
@@ -108,13 +118,29 @@
         .r-combobox-wrapper.is-open {
             z-index: 60 !important;
         }
+        .r-dropdown-trigger {
+            min-height: 50px;
+            border-color: rgba(51, 65, 85, 0.8);
+            background: #070a13;
+            padding: 0.875rem 1rem;
+            font-size: 0.875rem;
+            line-height: 1.25rem;
+        }
+        .r-dropdown-trigger:hover,
+        .r-dropdown-trigger:focus-visible {
+            border-color: rgba(6, 182, 212, 0.7);
+        }
+        .r-dropdown-container.is-open .r-dropdown-trigger {
+            border-color: #06b6d4;
+            box-shadow: 0 0 0 1px rgba(6, 182, 212, 0.25);
+        }
         .r-dropdown-panel {
             z-index: 9999 !important;
             transform-origin: top center;
-            background: rgba(13, 19, 34, 0.85) !important;
-            backdrop-filter: blur(20px) !important;
-            -webkit-backdrop-filter: blur(20px) !important;
-            border: 1px solid rgba(51, 65, 85, 0.8) !important;
+            background: rgba(13, 19, 34, 0.72) !important;
+            backdrop-filter: blur(24px) !important;
+            -webkit-backdrop-filter: blur(24px) !important;
+            border: 1px solid rgba(39, 54, 88, 0.9) !important;
             box-shadow: 0 20px 45px -10px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(255, 255, 255, 0.08) !important;
         }
         .r-dropdown-panel.open {
@@ -133,6 +159,10 @@
         }
         .r-dropdown-item {
             transition: background-color 0.15s ease, color 0.15s ease;
+        }
+        .r-dropdown-item:hover {
+            background: #1b253e;
+            color: #fff;
         }
         .r-dropdown-item:active {
             transform: scale(0.98);
@@ -253,8 +283,8 @@
                             </label>
                             <div class="relative r-combobox-wrapper" id="wrapper-check-cpu">
                                 <input type="text" id="check-cpu-name" autocomplete="off" placeholder="Pilih atau ketik CPU (cth: Core i5-12450H, Ryzen 5 7535HS...)"
-                                    class="w-full px-4 py-3.5 pr-10 rounded-xl bg-slate-950 border border-slate-700/80 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-indigo-400 focus:ring-1 focus:ring-indigo-400 transition">
-                                <button type="button" class="r-searchable-chevron absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-indigo-400 focus:outline-none transition-colors" tabindex="-1">
+                                    class="w-full px-4 py-3.5 pr-10 rounded-xl bg-slate-950 border border-slate-700/80 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition">
+                                <button type="button" class="r-searchable-chevron absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-cyan-400 focus:outline-none transition-colors" tabindex="-1">
                                     <i class="fa-solid fa-chevron-down r-dropdown-icon text-xs transition-transform duration-200"></i>
                                 </button>
                             </div>
@@ -268,8 +298,8 @@
                             </label>
                             <div class="relative r-combobox-wrapper" id="wrapper-check-gpu">
                                 <input type="text" id="check-gpu-name" autocomplete="off" placeholder="Pilih atau ketik GPU (cth: RTX 3050, RTX 4060, GTX 1650...)"
-                                    class="w-full px-4 py-3.5 pr-10 rounded-xl bg-slate-950 border border-slate-700/80 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-purple-400 focus:ring-1 focus:ring-purple-400 transition">
-                                <button type="button" class="r-searchable-chevron absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-purple-400 focus:outline-none transition-colors" tabindex="-1">
+                                    class="w-full px-4 py-3.5 pr-10 rounded-xl bg-slate-950 border border-slate-700/80 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition">
+                                <button type="button" class="r-searchable-chevron absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-cyan-400 focus:outline-none transition-colors" tabindex="-1">
                                     <i class="fa-solid fa-chevron-down r-dropdown-icon text-xs transition-transform duration-200"></i>
                                 </button>
                             </div>
@@ -388,7 +418,7 @@
                     <div>
                         <label class="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Batas Budget</label>
                         <input type="text" id="filter-budget" placeholder="Cth: 15jt / 15000000"
-                            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white placeholder-slate-600 text-xs focus:outline-none focus:border-cyan-400">
+                            class="w-full min-h-[50px] px-3.5 py-3.5 rounded-xl bg-slate-950 border border-slate-800 text-white placeholder-slate-600 text-sm focus:outline-none focus:border-cyan-400">
                     </div>
 
                     <!-- Filter Merek -->
@@ -425,8 +455,8 @@
                         <label class="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Pencarian</label>
                         <div class="relative">
                             <input type="text" id="filter-search" placeholder="Cari nama, CPU, GPU..."
-                                class="w-full pl-8 pr-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white placeholder-slate-600 text-xs focus:outline-none focus:border-cyan-400">
-                            <i class="fa-solid fa-magnifying-glass absolute left-3 top-3 text-slate-500 text-xs"></i>
+                                class="w-full min-h-[50px] pl-8 pr-3.5 py-3.5 rounded-xl bg-slate-950 border border-slate-800 text-white placeholder-slate-600 text-sm focus:outline-none focus:border-cyan-400">
+                            <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 text-xs"></i>
                         </div>
                     </div>
                 </div>
@@ -500,8 +530,20 @@
                             <!-- Ukuran Layar -->
                             <div>
                                 <label class="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-2">Ukuran Layar (Inci) *</label>
-                                <input type="number" id="pred-screen" step="0.1" value="15.6" min="12" max="18"
-                                    class="w-full px-4 py-3 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-purple-400">
+                                <div class="relative">
+                                    <input type="number" id="pred-screen" step="0.1" value="15.6" min="12" max="18"
+                                        class="w-full pl-4 pr-10 py-3 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-purple-400">
+                                    <div class="absolute inset-y-0 right-3 flex flex-col justify-center">
+                                        <button type="button" data-screen-step="up" aria-label="Naikkan ukuran layar"
+                                            class="flex h-3.5 w-4 items-center justify-center text-slate-400 hover:text-cyan-400 focus:outline-none focus-visible:text-cyan-400 transition-colors">
+                                            <i class="fa-solid fa-chevron-up text-[9px]"></i>
+                                        </button>
+                                        <button type="button" data-screen-step="down" aria-label="Turunkan ukuran layar"
+                                            class="flex h-3.5 w-4 items-center justify-center text-slate-400 hover:text-cyan-400 focus:outline-none focus-visible:text-cyan-400 transition-colors">
+                                            <i class="fa-solid fa-chevron-down text-[9px]"></i>
+                                        </button>
+                                    </div>
+                                </div>
                             </div>
 
                             <!-- Refresh Rate -->
