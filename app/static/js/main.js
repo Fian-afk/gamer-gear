@@ -24,6 +24,8 @@ const GamerGearState = {
 let predictAbortController = null;
 let predictRequestSequence = 0;
 let lastSuccessfulPrediction = null;
+let checkGameAbortController = null;
+let checkGameRequestSequence = 0;
 
 /**
  * Format angka ke format mata uang Rupiah Indonesia (Rp 15.000.000)
@@ -209,8 +211,25 @@ async function loadFilterOptions() {
 // 4. Cek Kompatibilitas Game (POST /api/check-game)
 // =============================================================================
 
+function resetCheckGameButton() {
+    const btnSubmit = document.getElementById("btn-check-game");
+    if (!btnSubmit) return;
+    btnSubmit.disabled = false;
+    btnSubmit.removeAttribute("aria-busy");
+    btnSubmit.innerHTML = `<i class="fa-solid fa-gamepad mr-2"></i> Cek Kompatibilitas`;
+}
+
+function cancelCheckGameRequest() {
+    if (!checkGameAbortController) return;
+    checkGameAbortController.abort();
+    checkGameAbortController = null;
+    checkGameRequestSequence += 1;
+    resetCheckGameButton();
+}
+
 async function handleGameCheck(e) {
     if (e) e.preventDefault();
+    cancelCheckGameRequest();
 
     const gameInput = document.getElementById("check-game-name");
     const cpuInput = document.getElementById("check-cpu-name");
@@ -232,17 +251,29 @@ async function handleGameCheck(e) {
 
     if (btnSubmit) {
         btnSubmit.disabled = true;
+        btnSubmit.setAttribute("aria-busy", "true");
         btnSubmit.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-2"></i> Menganalisis...`;
     }
+
+    const requestId = ++checkGameRequestSequence;
+    const controller = new AbortController();
+    checkGameAbortController = controller;
+    let timedOut = false;
+    const timeoutId = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+    }, 10000);
 
     try {
         const response = await fetch("/api/check-game", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ game, cpu, gpu, ram_gb })
+            body: JSON.stringify({ game, cpu, gpu, ram_gb }),
+            signal: controller.signal
         });
 
         const data = await response.json();
+        if (requestId !== checkGameRequestSequence || controller.signal.aborted) return;
 
         if (response.ok && data.success) {
             renderGameCheckResult(data);
@@ -255,12 +286,17 @@ async function handleGameCheck(e) {
             showToast(data.error || "Gagal memeriksa kompatibilitas game.", "error");
         }
     } catch (err) {
-        console.error("Error check game:", err);
-        showToast("Terjadi kesalahan jaringan saat mengecek game.", "error");
+        if (requestId === checkGameRequestSequence && !controller.signal.aborted) {
+            console.error("Error check game:", err);
+            showToast("Terjadi kesalahan jaringan saat mengecek game.", "error");
+        } else if (requestId === checkGameRequestSequence && timedOut) {
+            showToast("Waktu analisis habis. Silakan coba kembali.", "error");
+        }
     } finally {
-        if (btnSubmit) {
-            btnSubmit.disabled = false;
-            btnSubmit.innerHTML = `<i class="fa-solid fa-gamepad mr-2"></i> Cek Kompatibilitas`;
+        clearTimeout(timeoutId);
+        if (requestId === checkGameRequestSequence) {
+            if (checkGameAbortController === controller) checkGameAbortController = null;
+            resetCheckGameButton();
         }
     }
 }
@@ -272,6 +308,7 @@ function renderGameCheckResult(data) {
     const performanceText = document.getElementById("check-performance-text");
     const gameNameBadge = document.getElementById("check-game-name-badge");
     const gameMetaText = document.getElementById("check-game-meta");
+    const elapsedTime = document.getElementById("check-game-elapsed");
 
     const cpuResult = document.getElementById("check-cpu-status");
     const gpuResult = document.getElementById("check-gpu-status");
@@ -287,6 +324,9 @@ function renderGameCheckResult(data) {
         gameMetaText.textContent = `${data.game.kategori} · Ukuran ±${data.game.storage_gb} GB`;
     }
     if (performanceText) performanceText.textContent = data.estimasi_performa;
+    if (elapsedTime) {
+        elapsedTime.textContent = `Selesai dalam ${Number(data.elapsed_ms).toFixed(2)} ms`;
+    }
 
     let badgeClass = "bg-rose-500/20 text-rose-300 border-rose-500/30";
     let borderCardClass = "border-rose-500/40 shadow-rose-950/30";
@@ -1625,6 +1665,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const gameForm = document.getElementById("form-check-game");
     if (gameForm) {
         gameForm.addEventListener("submit", handleGameCheck);
+        gameForm.addEventListener("input", cancelCheckGameRequest);
+        gameForm.addEventListener("change", cancelCheckGameRequest);
     }
 
     // 6. Daftarkan Event Listener Filter Katalog

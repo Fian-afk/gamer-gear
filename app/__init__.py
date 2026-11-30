@@ -31,8 +31,13 @@ def create_app(test_config=None):
         app.config.update(test_config)
 
     # Daftarkan blueprint utama
-    from app.routes import initialize_prediction_resources, main_bp
+    from app.routes import (
+        initialize_game_check_cache,
+        initialize_prediction_resources,
+        main_bp,
+    )
     initialize_prediction_resources()
+    initialize_game_check_cache()
     app.register_blueprint(main_bp)
 
     return app

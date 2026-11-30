@@ -12,6 +12,7 @@ import math
 import sqlite3
 import time
 from collections import Counter, defaultdict
+from functools import lru_cache
 from typing import Optional, Dict, Any, List, Tuple, Set
 
 import joblib
@@ -48,7 +49,11 @@ _cpu_tier_lookup = None
 _gpu_tier_lookup = None
 _cpu_tier_names = None
 _gpu_tier_names = None
+_game_lookup = None
+_game_phrases = None
+CACHED_LAPTOPS = None
 _prediction_resources_initialized = False
+_game_check_cache_initialized = False
 
 
 def get_db_connection() -> sqlite3.Connection:
@@ -203,6 +208,7 @@ def _build_component_tier_lookups(data: Dict[str, Any]) -> None:
     _gpu_tier_lookup = {str(name).casefold().strip(): tier for name, tier in gpu_tiers.items()}
     _cpu_tier_names = sorted(_cpu_tier_lookup, key=len, reverse=True)
     _gpu_tier_names = sorted(_gpu_tier_lookup, key=len, reverse=True)
+    _build_game_lookup(data)
 
 
 def initialize_prediction_resources() -> None:
@@ -298,6 +304,10 @@ def map_component_to_tier(
     if isinstance(text, (int, float)):
         return max(1, min(10, int(round(text))))
     text_str = str(text).strip()
+    if not text_str:
+        if fallback_tier is not None and fallback_tier > 0:
+            return max(1, min(10, int(round(fallback_tier))))
+        return 2
     if text_str.isdigit():
         return max(1, min(10, int(text_str)))
 
@@ -348,43 +358,98 @@ def map_component_to_tier(
     return 2
 
 
-def find_game_data(game_query: str) -> Optional[Dict[str, Any]]:
+@lru_cache(maxsize=1024)
+def get_cpu_tier(text: str, fallback_tier: Optional[float] = None) -> int:
+    return map_component_to_tier(text, "cpu", fallback_tier)
+
+
+@lru_cache(maxsize=1024)
+def get_gpu_tier(text: str, fallback_tier: Optional[float] = None) -> int:
+    return map_component_to_tier(text, "gpu", fallback_tier)
+
+
+def _build_game_lookup(data: Dict[str, Any]) -> None:
+    global _game_lookup, _game_phrases
+    game_lookup = {}
+    for game in data.get("games", []):
+        name = str(game.get("nama_game") or "").strip().casefold()
+        if name:
+            game_lookup[name] = game
+        for alias in game.get("aliases", []):
+            alias_key = str(alias).strip().casefold()
+            if alias_key:
+                game_lookup[alias_key] = game
+    _game_lookup = game_lookup
+    _game_phrases = sorted(game_lookup, key=len, reverse=True)
+
+
+@lru_cache(maxsize=1024)
+def find_game(game_name: str) -> Optional[Dict[str, Any]]:
     """
-    Mencari data spesifikasi game berdasarkan nama/alias dengan RapidFuzz sebagai fallback.
+    Cari game melalui exact match, substring terpanjang, lalu RapidFuzz.
     """
-    if not game_query or not str(game_query).strip():
+    if not game_name or not str(game_name).strip():
         return None
 
-    data = get_game_requirements_data()
-    games = data.get("games", [])
-    query_clean = str(game_query).strip().lower()
+    if _game_lookup is None or _game_phrases is None:
+        _build_game_lookup(get_game_requirements_data())
 
-    # 1. Exact match atau alias match
-    for g in games:
-        if g.get("nama_game", "").lower() == query_clean:
-            return g
-        aliases = [a.lower() for a in g.get("aliases", [])]
-        if query_clean in aliases:
-            return g
+    query_clean = str(game_name).strip().casefold()
+    exact_match = _game_lookup.get(query_clean)
+    if exact_match:
+        return exact_match
 
-    # 2. Coba via ChatbotEngine
-    engine = get_chatbot_engine()
-    extracted = engine.extract_game(query_clean)
-    if extracted:
-        return extracted
+    for phrase in _game_phrases:
+        if re.search(r"\b" + re.escape(phrase) + r"\b", query_clean):
+            return _game_lookup[phrase]
 
-    # 3. RapidFuzz fallback terhadap nama_game dan semua aliases
-    candidate_map: Dict[str, Dict[str, Any]] = {}
-    for g in games:
-        candidate_map[g["nama_game"].lower()] = g
-        for a in g.get("aliases", []):
-            candidate_map[a.lower()] = g
-
-    match = process.extractOne(query_clean, list(candidate_map.keys()), scorer=fuzz.token_sort_ratio)
+    match = process.extractOne(
+        query_clean,
+        _game_phrases,
+        scorer=fuzz.token_sort_ratio,
+    )
     if match and match[1] >= 60:
-        return candidate_map[match[0]]
+        return _game_lookup[match[0]]
 
     return None
+
+
+find_game_data = find_game
+
+
+def initialize_game_check_cache() -> None:
+    """Cache spesifikasi laptop dan tier CPU/GPU saat aplikasi mulai."""
+    global CACHED_LAPTOPS, _game_check_cache_initialized
+    if _game_check_cache_initialized:
+        return
+
+    get_chatbot_engine()
+    connection = get_db_connection()
+    try:
+        rows = connection.execute("""
+            SELECT id, nama, merek, cpu, gpu, ram_gb, ssd_gb, layar_inci,
+                   refresh_rate, harga_listing, harga_prediksi, skor_value,
+                   tier_performa
+            FROM laptops
+        """).fetchall()
+    finally:
+        connection.close()
+
+    laptops = []
+    for row in rows:
+        laptop = dict(row)
+        fallback_tier = laptop["tier_performa"] or 3.0
+        laptop["ram_gb"] = laptop["ram_gb"] or 8
+        laptop["cpu_tier"] = get_cpu_tier(
+            str(laptop["cpu"] or ""), fallback_tier
+        )
+        laptop["gpu_tier"] = get_gpu_tier(
+            str(laptop["gpu"] or ""), fallback_tier
+        )
+        laptops.append(laptop)
+
+    CACHED_LAPTOPS = laptops
+    _game_check_cache_initialized = True
 
 
 # =============================================================================
@@ -453,28 +518,34 @@ def check_game_compatibility():
     Jika status 'Tidak Kompatibel' atau 'Minimum', memberikan rekomendasi hingga 6 laptop
     yang memenuhi syarat spesifikasi game.
     """
+    started_at = time.perf_counter()
+
+    def response_with_elapsed(payload: Dict[str, Any], status_code: int):
+        payload["elapsed_ms"] = round((time.perf_counter() - started_at) * 1000, 3)
+        return jsonify(payload), status_code
+
     try:
         data = request.get_json(silent=True) or request.form.to_dict()
-        if not data:
-            return jsonify({
+        if not isinstance(data, dict) or not data:
+            return response_with_elapsed({
                 "success": False,
                 "error": "Body request tidak boleh kosong. Kirimkan JSON dengan field 'game', 'cpu', 'gpu', dan 'ram_gb'."
-            }), 400
+            }, 400)
 
         game_name = data.get("game")
         if not game_name or not str(game_name).strip():
-            return jsonify({
+            return response_with_elapsed({
                 "success": False,
                 "error": "Field 'game' wajib diisi."
-            }), 400
+            }, 400)
 
         # Cari data game di knowledge base
-        game_data = find_game_data(str(game_name).strip())
+        game_data = find_game(str(game_name).strip())
         if not game_data:
-            return jsonify({
+            return response_with_elapsed({
                 "success": False,
                 "error": f"Game '{game_name}' tidak ditemukan di basis data kami."
-            }), 404
+            }, 404)
 
         # Parsing RAM input
         raw_ram = data.get("ram_gb")
@@ -491,8 +562,8 @@ def check_game_compatibility():
         user_cpu_text = str(data.get("cpu", "")).strip()
         user_gpu_text = str(data.get("gpu", "")).strip()
 
-        user_cpu_tier = map_component_to_tier(user_cpu_text, "cpu")
-        user_gpu_tier = map_component_to_tier(user_gpu_text, "gpu")
+        user_cpu_tier = get_cpu_tier(user_cpu_text)
+        user_gpu_tier = get_gpu_tier(user_gpu_text)
 
         # Ambil syarat spesifikasi game
         min_cpu = game_data.get("min_cpu_tier", 2)
@@ -529,60 +600,51 @@ def check_game_compatibility():
         # Rekomendasi Laptop jika status "Tidak Kompatibel" atau "Minimum"
         rekomendasi_laptop = []
         if status_keseluruhan in ["Tidak Kompatibel", "Minimum"]:
-            with get_db_connection() as conn:
-                cursor = conn.cursor()
-                cursor.execute("""
-                    SELECT id, nama, merek, cpu, gpu, ram_gb, ssd_gb, layar_inci,
-                           refresh_rate, harga_listing, harga_prediksi, skor_value, tier_performa
-                    FROM laptops
-                """)
-                all_laptops = cursor.fetchall()
+            if not _game_check_cache_initialized:
+                initialize_game_check_cache()
 
-            kandidat_laptop = []
-            for lap in all_laptops:
-                lap_ram = lap["ram_gb"] or 8
-                lap_tier_perf = lap["tier_performa"] or 3.0
-
-                lap_cpu_tier = map_component_to_tier(lap["cpu"], "cpu", fallback_tier=lap_tier_perf)
-                lap_gpu_tier = map_component_to_tier(lap["gpu"], "gpu", fallback_tier=lap_tier_perf)
-
-                # Filter: minimal memenuhi syarat minimum game
-                if lap_ram >= min_ram and lap_cpu_tier >= min_cpu and lap_gpu_tier >= min_gpu:
-                    # Cek apakah memenuhi syarat rekomendasi
-                    is_rec = (lap_ram >= rec_ram and lap_cpu_tier >= rec_cpu and lap_gpu_tier >= rec_gpu)
-                    performa_label = (
+            kandidat_laptop = [
+                laptop for laptop in CACHED_LAPTOPS
+                if laptop["ram_gb"] >= min_ram
+                and laptop["cpu_tier"] >= min_cpu
+                and laptop["gpu_tier"] >= min_gpu
+            ]
+            laptop_rekomendasi = []
+            for laptop in kandidat_laptop:
+                is_rec = (
+                    laptop["ram_gb"] >= rec_ram
+                    and laptop["cpu_tier"] >= rec_cpu
+                    and laptop["gpu_tier"] >= rec_gpu
+                )
+                laptop_rekomendasi.append({
+                    "id": laptop["id"],
+                    "nama": (laptop["nama"] or "").strip(),
+                    "merek": laptop["merek"],
+                    "cpu": laptop["cpu"],
+                    "gpu": laptop["gpu"],
+                    "ram_gb": laptop["ram_gb"],
+                    "ssd_gb": laptop["ssd_gb"],
+                    "harga_listing": laptop["harga_listing"],
+                    "harga_listing_formatted": format_rupiah(laptop["harga_listing"]),
+                    "skor_value": round(laptop["skor_value"] or 0.0, 4),
+                    "performa_game": (
                         "Lancar High/Ultra (Rekomendasi)"
                         if is_rec
                         else "Bisa Jalan Low-Medium (Minimum)"
-                    )
-
-                    skor_val = lap["skor_value"] if lap["skor_value"] is not None else 0.0
-
-                    kandidat_laptop.append({
-                        "id": lap["id"],
-                        "nama": lap["nama"].strip(),
-                        "merek": lap["merek"],
-                        "cpu": lap["cpu"],
-                        "gpu": lap["gpu"],
-                        "ram_gb": lap["ram_gb"],
-                        "ssd_gb": lap["ssd_gb"],
-                        "harga_listing": lap["harga_listing"],
-                        "harga_listing_formatted": format_rupiah(lap["harga_listing"]),
-                        "skor_value": round(skor_val, 4),
-                        "performa_game": performa_label,
-                        "is_rec": is_rec
-                    })
+                    ),
+                    "is_rec": is_rec,
+                })
 
             # Prioritaskan yang lolos rec_* (True) lalu skor_value tertinggi
-            kandidat_laptop.sort(
+            laptop_rekomendasi.sort(
                 key=lambda x: (1 if x["is_rec"] else 0, x["skor_value"]),
                 reverse=True
             )
 
             # Batasi maksimal 6 laptop rekomendasi
-            rekomendasi_laptop = kandidat_laptop[:6]
+            rekomendasi_laptop = laptop_rekomendasi[:6]
 
-        return jsonify({
+        return response_with_elapsed({
             "success": True,
             "game": {
                 "nama_game": game_data.get("nama_game"),
@@ -628,13 +690,13 @@ def check_game_compatibility():
                 }
             },
             "rekomendasi_laptop": rekomendasi_laptop
-        }), 200
+        }, 200)
 
     except Exception as e:
-        return jsonify({
+        return response_with_elapsed({
             "success": False,
             "error": f"Gagal mengecek kompatibilitas game: {str(e)}"
-        }), 500
+        }, 500)
 
 
 # =============================================================================

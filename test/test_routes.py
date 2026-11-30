@@ -88,6 +88,12 @@ def test_check_game_valid(client):
     assert "gpu" in data["komponen"]
     assert "ram" in data["komponen"]
     assert "estimasi_performa" in data
+    assert 0 <= data["elapsed_ms"] < 20
+    assert routes.CACHED_LAPTOPS
+    assert all(
+        "cpu_tier" in laptop and "gpu_tier" in laptop
+        for laptop in routes.CACHED_LAPTOPS
+    )
 
     # Karena status adalah 'Minimum' atau 'Tidak Kompatibel', harus ada rekomendasi_laptop
     if data["status"] in ["Minimum", "Tidak Kompatibel"]:
@@ -113,6 +119,7 @@ def test_check_game_recommendation_tier(client):
     data = response.get_json()
     assert data["status"] == "Rekomendasi"
     assert "60+ FPS" in data["estimasi_performa"]
+    assert data["elapsed_ms"] < 20
 
 
 def test_check_game_not_found(client):
@@ -126,6 +133,44 @@ def test_check_game_not_found(client):
     assert response.status_code == 404
     data = response.get_json()
     assert data["success"] is False
+    assert "elapsed_ms" in data
+
+
+def test_check_game_uses_cached_laptop_tiers(client, monkeypatch):
+    def unexpected_database_connection():
+        pytest.fail("The check-game route must use the startup laptop cache.")
+
+    monkeypatch.setattr(routes, "get_db_connection", unexpected_database_connection)
+    response = client.post("/api/check-game", json={
+        "game": "Black Myth: Wukong",
+        "cpu": "unknown cpu model",
+        "gpu": "unknown gpu model",
+        "ram_gb": 4,
+    })
+
+    assert response.status_code == 200
+    assert response.get_json()["rekomendasi_laptop"]
+
+
+def test_exact_and_substring_lookups_skip_rapidfuzz(client, monkeypatch):
+    def unexpected_fuzzy_match(*args, **kwargs):
+        pytest.fail("Exact or substring matches should not use RapidFuzz.")
+
+    monkeypatch.setattr(routes.process, "extractOne", unexpected_fuzzy_match)
+    monkeypatch.setattr(routes, "get_chatbot_engine", unexpected_fuzzy_match)
+    routes.find_game.cache_clear()
+    routes.get_cpu_tier.cache_clear()
+    routes.get_gpu_tier.cache_clear()
+
+    assert routes.find_game("Valorant")["nama_game"] == "Valorant"
+    assert routes.find_game("Saya ingin bermain Valorant sekarang")["nama_game"] == "Valorant"
+
+    cpu_name = routes._cpu_tier_names[0]
+    gpu_name = routes._gpu_tier_names[0]
+    assert routes.get_cpu_tier(cpu_name) == routes._cpu_tier_lookup[cpu_name]
+    assert routes.get_cpu_tier(f"CPU: {cpu_name}") == routes._cpu_tier_lookup[cpu_name]
+    assert routes.get_gpu_tier(gpu_name) == routes._gpu_tier_lookup[gpu_name]
+    assert routes.get_gpu_tier(f"GPU: {gpu_name}") == routes._gpu_tier_lookup[gpu_name]
 
 
 def test_check_game_missing_game(client):
