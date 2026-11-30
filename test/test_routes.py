@@ -14,6 +14,7 @@ Menguji seluruh endpoint sesuai spesifikasi:
 """
 
 import os
+import sqlite3
 import sys
 
 # Tambahkan root path proyek ke sys.path
@@ -21,6 +22,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 import pytest
 from app import create_app
+import app.routes as routes
 
 
 @pytest.fixture(scope="module")
@@ -224,15 +226,68 @@ def test_recommend_laptops_invalid_budget(client):
 # 6. GET /api/sentiment/<produk_id> & GET /api/sentiment/overview
 # =============================================================================
 
-def test_get_sentiment_product_fallback(client):
-    # Produk ada (ID 1), tapi review tertaut kosong -> harus ada is_global_fallback: True
+def test_extract_series_keywords():
+    assert routes.extract_series_keywords("Lenovo LOQ 15IRX9", "Lenovo") == ["loq"]
+    assert routes.extract_series_keywords("ASUS ROG Strix G16", "ASUS") == ["rog", "strix", "zephyrus"]
+    assert routes.extract_series_keywords("Lenovo IdeaPad Gaming 3", "Lenovo") == ["ideapad gaming", "ideapad"]
+
+
+def test_get_sentiment_product_matches_series_reviews(client):
+    # Ulasan YouTube menyebut seri LOQ meskipun produk_id ulasan bernilai NULL.
     response = client.get("/api/sentiment/1")
     assert response.status_code == 200
     data = response.get_json()
     assert data["success"] is True
-    assert data["is_global_fallback"] is True
+    assert data["is_global_fallback"] is False
+    assert data["matched_series"] == "loq"
+    assert data["total_ulasan"] > 0
+    assert isinstance(data["sentiment_by_aspect"], list)
+    assert isinstance(data["rangkuman_isu"], str)
+    assert isinstance(data["top_isu"], list)
+    assert isinstance(data["kata_kunci_keluhan"], list)
+    assert isinstance(data["contoh_keluhan"], list)
     assert "ringkasan_sentimen" in data
     assert "persentase" in data
+    assert data["issue_tags_are_global"] is True
+    if data["issue_tags"]:
+        assert all("label" in tag and "jumlah_ulasan" in tag for tag in data["issue_tags"])
+
+
+def test_get_sentiment_product_uses_global_fallback_when_series_has_no_reviews(
+    client, tmp_path, monkeypatch
+):
+    db_path = tmp_path / "sentiment-fallback.db"
+    conn = sqlite3.connect(db_path)
+    conn.executescript("""
+        CREATE TABLE laptops (id INTEGER PRIMARY KEY, nama TEXT, merek TEXT);
+        CREATE TABLE reviews (
+            id INTEGER PRIMARY KEY, produk_id INTEGER, teks_asli TEXT,
+            teks_bersih TEXT, sumber TEXT
+        );
+        CREATE TABLE sentiment_results (
+            review_id INTEGER, aspek TEXT, label_sentimen TEXT, skor REAL
+        );
+        CREATE TABLE complaint_clusters (
+            cluster_no INTEGER, label TEXT, jumlah_ulasan INTEGER
+        );
+        INSERT INTO laptops VALUES (1, 'Model Unik 15', 'Merek Contoh');
+        INSERT INTO reviews VALUES (
+            1, NULL, 'Komentar ulasan untuk produk berbeda dengan keluhan baterai yang cukup panjang.',
+            'komentar ulasan produk berbeda keluhan baterai panjang', 'YouTube'
+        );
+        INSERT INTO sentiment_results VALUES (1, 'baterai', 'negatif', 0.1);
+    """)
+    conn.close()
+    monkeypatch.setattr(routes, "DB_PATH", str(db_path))
+
+    response = client.get("/api/sentiment/1")
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["is_global_fallback"] is True
+    assert data["matched_series"] is None
+    assert data["total_ulasan"] == 1
+    assert data["top_isu"][0]["aspek"] == "baterai"
 
 
 def test_get_sentiment_overview(client):

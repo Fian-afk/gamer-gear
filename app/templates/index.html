@@ -698,10 +698,10 @@
     </footer>
 
     <!-- ========================================================================= -->
-    <!-- 6. MODAL DETAIL PRODUK & SENTIMEN                                         -->
+    <!-- 6. MODAL DETAIL PRODUK & ISU ULASAN                                      -->
     <!-- ========================================================================= -->
     <div id="product-detail-modal" class="hidden fixed inset-0 z-50 overflow-y-auto bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
-        <div class="bg-slate-900 border border-slate-800 rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl relative animate-fade-in max-h-[90vh] overflow-y-auto">
+        <div class="bg-slate-900 border border-slate-800 rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl relative animate-fade-in max-h-[85vh] overflow-y-auto">
             <button onclick="closeProductDetail()" class="absolute top-5 right-5 text-slate-400 hover:text-white size-8 rounded-full bg-slate-800 flex items-center justify-center transition">
                 <i class="fa-solid fa-xmark text-sm"></i>
             </button>
@@ -721,15 +721,34 @@
                 <div id="modal-laptop-specs" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5"></div>
             </div>
 
-            <!-- Sentimen Analisis Chart di Modal -->
+            <!-- Isu yang Dibahas dalam Ulasan -->
             <div class="mt-6 pt-6 border-t border-slate-800">
-                <h4 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Sentimen Ulasan Komunitas</h4>
-                <div id="modal-sentiment-fallback-note" class="hidden mb-3 p-2.5 rounded-lg bg-amber-950/40 border border-amber-800/60 text-[11px] text-amber-300 flex items-center gap-2">
-                    <i class="fa-solid fa-circle-info"></i>
-                    <span>Ulasan spesifik model ini belum tersedia; menampilkan data agregasi sentimen pasar global.</span>
+                <h4 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">Analisis Ulasan Pengguna</h4>
+                <div id="modal-sentiment-source" class="hidden mb-4 p-3 rounded-xl border text-xs font-semibold" aria-live="polite"></div>
+                <div class="mb-5">
+                    <h5 class="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">Sentimen per Aspek</h5>
+                    <div class="h-48 w-full rounded-xl bg-slate-950/50 p-2">
+                        <canvas id="chart-modal-sentiment"></canvas>
+                    </div>
                 </div>
-                <div class="h-44 w-full">
-                    <canvas id="chart-modal-sentiment"></canvas>
+
+                <section class="mb-5">
+                    <h5 class="text-[11px] font-bold text-slate-200 uppercase tracking-wider mb-2">Rangkuman Isu &amp; Keluhan Pengguna</h5>
+                    <div class="rounded-xl border border-slate-800 border-l-4 border-l-rose-500 bg-slate-950/70 p-4">
+                        <p id="modal-complaint-summary" class="text-sm leading-relaxed text-slate-300"></p>
+                        <div id="modal-top-issues" class="mt-3 flex flex-wrap gap-2"></div>
+                        <div id="modal-complaint-keywords" class="mt-2 flex flex-wrap gap-1.5"></div>
+                    </div>
+                    <div id="modal-complaint-examples" class="mt-4 space-y-2"></div>
+                </section>
+
+                <div id="modal-global-issues" class="hidden">
+                    <h5 class="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">Isu yang Sering Dibahas di Komunitas</h5>
+                    <div id="modal-issues-fallback-note" class="hidden mb-3 p-2.5 rounded-lg bg-amber-950/40 border border-amber-800/60 text-[11px] text-amber-300 flex items-center gap-2">
+                        <i class="fa-solid fa-circle-info"></i>
+                        <span>Belum ditemukan ulasan yang cocok dengan seri ini. Tag berikut merangkum isu umum di ulasan komunitas, bukan diagnosis khusus laptop ini.</span>
+                    </div>
+                    <div id="modal-issue-tags" class="flex flex-wrap gap-2" aria-live="polite"></div>
                 </div>
             </div>
 

@@ -21,7 +21,7 @@ const GamerGearState = {
         scatterChart: null,
         sentimentChart: null,
         clusterChart: null,
-        modalSentimentChart: null
+        modalAspectChart: null
     }
 };
 
@@ -546,7 +546,7 @@ function renderCatalogCards(laptops) {
                 <!-- Footer Tombol -->
                 <div class="mt-5 pt-3 border-t border-slate-800/60 flex items-center gap-2">
                     <button onclick="openProductDetail(${lap.id})" class="w-full py-2.5 px-4 text-xs font-semibold rounded-xl bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white shadow-md hover:shadow-cyan-500/20 transition flex items-center justify-center gap-2">
-                        <i class="fa-solid fa-magnifying-glass-chart"></i> Detail & Analisis Sentimen
+                        <i class="fa-solid fa-magnifying-glass-chart"></i> Detail & Isu Ulasan
                     </button>
                 </div>
             </div>
@@ -923,7 +923,7 @@ async function loadClusterChart() {
 }
 
 // =============================================================================
-// 8. Modal Detail Produk & Sentimen (GET /api/sentiment/<id>)
+// 8. Modal Detail Produk & Isu Ulasan (GET /api/sentiment/<id>)
 // =============================================================================
 
 async function openProductDetail(productId) {
@@ -939,11 +939,32 @@ async function openProductDetail(productId) {
     const priceEl = document.getElementById("modal-laptop-price");
     const predPriceEl = document.getElementById("modal-laptop-pred-price");
     const specsEl = document.getElementById("modal-laptop-specs");
-    const fallbackNoteEl = document.getElementById("modal-sentiment-fallback-note");
+    const issuesFallbackNoteEl = document.getElementById("modal-issues-fallback-note");
+    const issueTagsEl = document.getElementById("modal-issue-tags");
+    const globalIssuesEl = document.getElementById("modal-global-issues");
+    const sourceEl = document.getElementById("modal-sentiment-source");
+    const summaryEl = document.getElementById("modal-complaint-summary");
+    const topIssuesEl = document.getElementById("modal-top-issues");
+    const keywordsEl = document.getElementById("modal-complaint-keywords");
+    const examplesEl = document.getElementById("modal-complaint-examples");
 
     if (titleEl) titleEl.textContent = "Memuat data spesifikasi...";
     if (brandEl) brandEl.textContent = "GAMERGEAR";
-    if (fallbackNoteEl) fallbackNoteEl.classList.add("hidden");
+    if (issuesFallbackNoteEl) issuesFallbackNoteEl.classList.add("hidden");
+    if (issueTagsEl) issueTagsEl.innerHTML = "";
+    if (globalIssuesEl) globalIssuesEl.classList.add("hidden");
+    if (sourceEl) {
+        sourceEl.classList.add("hidden");
+        sourceEl.textContent = "";
+    }
+    if (summaryEl) summaryEl.textContent = "";
+    if (topIssuesEl) topIssuesEl.innerHTML = "";
+    if (keywordsEl) keywordsEl.innerHTML = "";
+    if (examplesEl) examplesEl.innerHTML = "";
+    if (GamerGearState.charts.modalAspectChart) {
+        GamerGearState.charts.modalAspectChart.destroy();
+        GamerGearState.charts.modalAspectChart = null;
+    }
 
     // Cari laptop di cache katalog atau fetch
     let laptop = GamerGearState.catalogLaptops.find(l => l.id === productId);
@@ -996,13 +1017,10 @@ async function openProductDetail(productId) {
                 `;
             }
 
-            // Jika fallback sentimen pasar diaktifkan
-            if (sentData.is_global_fallback && fallbackNoteEl) {
-                fallbackNoteEl.classList.remove("hidden");
-            }
-
-            // Render Chart Sentimen Mini di Modal
-            renderModalSentimentChart(sentData.ringkasan_sentimen);
+            renderModalSentimentSource(sentData);
+            renderModalSentimentChart(sentData);
+            renderComplaintSummary(sentData);
+            renderModalIssueTags(sentData);
         } else {
             showToast(sentData.error || "Gagal memuat detail laptop.", "error");
         }
@@ -1011,58 +1029,144 @@ async function openProductDetail(productId) {
     }
 }
 
-function renderModalSentimentChart(summary) {
-    const ctx = document.getElementById("chart-modal-sentiment");
-    if (!ctx) return;
+function renderModalSentimentSource(sentData) {
+    const sourceEl = document.getElementById("modal-sentiment-source");
+    if (!sourceEl) return;
 
-    if (GamerGearState.charts.modalSentimentChart) {
-        GamerGearState.charts.modalSentimentChart.destroy();
+    sourceEl.classList.remove("hidden", "bg-amber-950/40", "border-amber-800/60", "text-amber-300",
+        "bg-cyan-950/50", "border-cyan-700/70", "text-cyan-200");
+    if (sentData.is_global_fallback) {
+        sourceEl.classList.add("bg-amber-950/40", "border-amber-800/60", "text-amber-300");
+        sourceEl.textContent = "Data menggunakan fallback sentimen pasar global karena belum ditemukan ulasan yang cocok dengan seri laptop ini.";
+        return;
     }
 
-    const dataValues = [summary.positif || 0, summary.netral || 0, summary.negatif || 0];
-    const total = dataValues.reduce((a, b) => a + b, 0);
+    const seriesNames = {
+        loq: "LOQ", tuf: "TUF", rog: "ROG", gf63: "GF63",
+        "ideapad gaming": "IdeaPad Gaming"
+    };
+    const rawSeries = sentData.matched_series || sentData.laptop?.nama || "Laptop";
+    const series = seriesNames[String(rawSeries).toLowerCase()]
+        || String(rawSeries).replace(/\b\w/g, letter => letter.toUpperCase());
+    sourceEl.classList.add("bg-cyan-950/50", "border-cyan-700/70", "text-cyan-200");
+    sourceEl.textContent = `Analisis Spesifik Seri ${series} — Berdasarkan ${sentData.total_ulasan || 0} ulasan pengguna`;
+}
 
-    GamerGearState.charts.modalSentimentChart = new Chart(ctx, {
-        type: "doughnut",
+function renderModalSentimentChart(sentData) {
+    const canvas = document.getElementById("chart-modal-sentiment");
+    if (!canvas || typeof Chart === "undefined") return;
+
+    const aspectData = sentData.sentiment_by_aspect || [];
+    const labels = aspectData.map(aspect => String(aspect.aspek || "Umum").toUpperCase());
+    const datasets = [
+        { label: "Positif", key: "positif", color: "rgba(16, 185, 129, 0.8)" },
+        { label: "Netral", key: "netral", color: "rgba(148, 163, 184, 0.65)" },
+        { label: "Negatif", key: "negatif", color: "rgba(244, 63, 94, 0.8)" }
+    ];
+
+    GamerGearState.charts.modalAspectChart = new Chart(canvas, {
+        type: "bar",
         data: {
-            labels: ["Positif", "Netral", "Negatif"],
-            datasets: [{
-                data: dataValues,
-                backgroundColor: [
-                    "rgba(16, 185, 129, 0.85)",
-                    "rgba(148, 163, 184, 0.7)",
-                    "rgba(244, 63, 94, 0.85)"
-                ],
-                borderWidth: 2,
-                borderColor: "#0f172a"
-            }]
+            labels: labels.length ? labels : ["BELUM ADA DATA"],
+            datasets: datasets.map(dataset => ({
+                label: dataset.label,
+                data: aspectData.length ? aspectData.map(aspect => aspect[dataset.key] || 0) : [0],
+                backgroundColor: dataset.color,
+                borderRadius: 5
+            }))
         },
         options: {
+            indexAxis: "y",
             responsive: true,
             maintainAspectRatio: false,
             plugins: {
-                legend: {
-                    position: "bottom",
-                    labels: { color: "#cbd5e1", boxWidth: 12, font: { size: 11 } }
-                },
-                tooltip: {
-                    callbacks: {
-                        label: function (context) {
-                            const val = context.raw;
-                            const pct = total > 0 ? ((val / total) * 100).toFixed(1) : 0;
-                            return ` ${context.label}: ${val} ulasan (${pct}%)`;
-                        }
-                    }
-                }
+                legend: { labels: { color: "#cbd5e1", boxWidth: 10, font: { size: 10 } } }
             },
-            cutout: "65%"
+            scales: {
+                x: {
+                    stacked: true,
+                    grid: { color: "rgba(51, 65, 85, 0.4)" },
+                    ticks: { color: "#94a3b8", precision: 0 }
+                },
+                y: {
+                    stacked: true,
+                    grid: { display: false },
+                    ticks: { color: "#e2e8f0", font: { size: 10 } }
+                }
+            }
         }
     });
+}
+
+function renderComplaintSummary(sentData) {
+    const summaryEl = document.getElementById("modal-complaint-summary");
+    const topIssuesEl = document.getElementById("modal-top-issues");
+    const keywordsEl = document.getElementById("modal-complaint-keywords");
+    const examplesEl = document.getElementById("modal-complaint-examples");
+
+    if (summaryEl) summaryEl.textContent = sentData.rangkuman_isu || "Belum ada rangkuman keluhan.";
+    if (topIssuesEl) {
+        topIssuesEl.innerHTML = (sentData.top_isu || []).map(issue => `
+            <span class="rounded-full border border-rose-800/70 bg-rose-950/50 px-2.5 py-1 text-[11px] font-semibold text-rose-200">
+                ${escapeHTML(String(issue.aspek || "Isu").toLowerCase() === "umum" ? "Keluhan umum" : String(issue.aspek || "Isu"))} • ${Math.round(issue.persentase || 0)}%
+            </span>
+        `).join("");
+    }
+    if (keywordsEl) {
+        keywordsEl.innerHTML = (sentData.kata_kunci_keluhan || []).map(keyword => `
+            <span class="rounded-md bg-slate-800 px-2 py-1 text-[10px] text-slate-300">#${escapeHTML(String(keyword))}</span>
+        `).join("");
+    }
+    if (examplesEl) {
+        const examples = sentData.contoh_keluhan || [];
+        examplesEl.innerHTML = examples.length ? `
+            <h6 class="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">Kutipan Keluhan Pengguna</h6>
+            ${examples.map(example => `
+                <blockquote class="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+                    <p class="text-xs italic leading-relaxed text-slate-300">“${escapeHTML(String(example.teks_asli || ""))}”</p>
+                    <span class="mt-2 inline-flex rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 text-[9px] font-semibold text-cyan-300">${escapeHTML(String(example.sumber || "Sumber tidak diketahui"))}</span>
+                </blockquote>
+            `).join("")}
+        ` : "";
+    }
+}
+
+function renderModalIssueTags(sentData) {
+    const tagsEl = document.getElementById("modal-issue-tags");
+    const fallbackNoteEl = document.getElementById("modal-issues-fallback-note");
+    const globalIssuesEl = document.getElementById("modal-global-issues");
+    if (!tagsEl) return;
+
+    if (!sentData.is_global_fallback) {
+        if (globalIssuesEl) globalIssuesEl.classList.add("hidden");
+        tagsEl.innerHTML = "";
+        return;
+    }
+    if (globalIssuesEl) globalIssuesEl.classList.remove("hidden");
+    if (fallbackNoteEl) fallbackNoteEl.classList.remove("hidden");
+    const issues = sentData.issue_tags || [];
+
+    if (issues.length === 0) {
+        tagsEl.innerHTML = '<p class="text-xs text-slate-400">Belum ada isu spesifik yang teridentifikasi dari ulasan model ini.</p>';
+        return;
+    }
+
+    tagsEl.innerHTML = issues.map(issue => `
+        <span class="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-950/70 px-3 py-2 text-xs font-medium text-slate-200">
+            <i class="fa-solid fa-triangle-exclamation text-amber-400"></i>
+            <span>${escapeHTML(issue.label)}</span>
+            <span class="text-slate-500">${issue.jumlah_ulasan} ulasan</span>
+        </span>
+    `).join("");
 }
 
 function closeProductDetail() {
     const modal = document.getElementById("product-detail-modal");
     if (modal) modal.classList.add("hidden");
+    if (GamerGearState.charts.modalAspectChart) {
+        GamerGearState.charts.modalAspectChart.destroy();
+        GamerGearState.charts.modalAspectChart = null;
+    }
     document.body.classList.remove("overflow-hidden");
 }
 
@@ -1235,7 +1339,7 @@ async function renderWishlistModal() {
 
                         <div class="mt-4 pt-3 border-t border-slate-800">
                             <button onclick="closeWishlistModal(); openProductDetail(${lap.id})" class="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold transition">
-                                Rincian Sentimen
+                                Lihat Isu Ulasan
                             </button>
                         </div>
                     </div>

@@ -9,9 +9,11 @@ import os
 import re
 import json
 import sqlite3
+from collections import Counter, defaultdict
+from typing import Optional, Dict, Any, List, Tuple
+
 import joblib
 import pandas as pd
-from typing import Optional, Dict, Any, List, Tuple
 from flask import Blueprint, render_template, request, jsonify, current_app
 from rapidfuzz import process, fuzz
 
@@ -759,6 +761,165 @@ def aggregate_sentiment_rows(stats_rows: List[sqlite3.Row]) -> Dict[str, Any]:
     }
 
 
+def extract_series_keywords(nama: str, merek: str) -> List[str]:
+    """Ambil nama seri yang umum disebut pengguna dari nama produk laptop."""
+    normalized_name = str(nama or "").lower()
+    series_rules = [
+        ("ideapad gaming", ["ideapad gaming", "ideapad"]),
+        ("loq", ["loq"]),
+        ("legion", ["legion"]),
+        ("tuf", ["tuf"]),
+        ("rog", ["rog", "strix", "zephyrus"]),
+        ("strix", ["rog", "strix", "zephyrus"]),
+        ("zephyrus", ["rog", "strix", "zephyrus"]),
+        ("nitro", ["nitro"]),
+        ("predator", ["predator", "helios"]),
+        ("helios", ["predator", "helios"]),
+        ("neo", ["predator", "helios"]),
+        ("aspire", ["aspire"]),
+        ("victus", ["victus"]),
+        ("omen", ["omen"]),
+        ("katana", ["katana"]),
+        ("cyborg", ["cyborg"]),
+        ("thin", ["thin"]),
+        ("bravo", ["bravo"]),
+        ("gf63", ["gf63"]),
+        ("pongo", ["pongo"]),
+    ]
+    for trigger, keywords in series_rules:
+        if re.search(r"(?<!\w)" + re.escape(trigger) + r"(?!\w)", normalized_name):
+            return keywords
+
+    ignored_words = {"laptop", "gaming", "notebook", "with", "and"}
+    name_words = [
+        word for word in re.findall(r"[a-z0-9]+", normalized_name)
+        if word not in ignored_words
+    ]
+    brand_word_list = re.findall(r"[a-z0-9]+", str(merek or "").lower())
+    brand_words = set(brand_word_list)
+    relevant_words = [word for word in name_words if word not in brand_words]
+    if relevant_words:
+        return relevant_words[:2]
+    return list(dict.fromkeys(name_words[:2] or brand_word_list[:2]))
+
+
+def build_complaint_summary(review_rows: List[sqlite3.Row], laptop_info: Dict[str, Any],
+                            matched_series: Optional[str]) -> Dict[str, Any]:
+    """Bangun ringkasan isu dari hasil sentimen yang sudah tersedia."""
+    reviews = {}
+    aspect_reviews = defaultdict(set)
+    aspect_sentiment_reviews = defaultdict(set)
+
+    for row in review_rows:
+        review_id = row["review_id"]
+        reviews.setdefault(review_id, {
+            "teks_asli": row["teks_asli"] or "",
+            "teks_bersih": row["teks_bersih"] or "",
+            "sumber": row["sumber"] or "Sumber tidak diketahui",
+        })
+        aspect = row["aspek"] or "umum"
+        sentiment = str(row["label_sentimen"] or "").strip().lower()
+        if sentiment not in {"positif", "netral", "negatif"}:
+            continue
+        aspect_sentiment_reviews[(aspect, sentiment)].add(review_id)
+        if sentiment == "negatif":
+            aspect_reviews[aspect].add(review_id)
+
+    sentiment_by_aspect = defaultdict(lambda: {"positif": 0, "netral": 0, "negatif": 0})
+    for (aspect, sentiment), review_ids in aspect_sentiment_reviews.items():
+        sentiment_by_aspect[aspect][sentiment] = len(review_ids)
+
+    total_negative_aspect_reviews = sum(len(ids) for ids in aspect_reviews.values())
+    top_issues = []
+    for aspect, review_ids in sorted(
+        aspect_reviews.items(), key=lambda item: (-len(item[1]), item[0].lower())
+    )[:3]:
+        top_issues.append({
+            "aspek": aspect,
+            "jumlah": len(review_ids),
+            "persentase": round(len(review_ids) / total_negative_aspect_reviews * 100, 2)
+            if total_negative_aspect_reviews else 0,
+        })
+
+    stopwords = {
+        "dan", "yang", "di", "ke", "dari", "untuk", "ini", "itu", "saya", "aku",
+        "kami", "kita", "nya", "dengan", "pada", "ada", "jadi", "karena", "sangat",
+        "lebih", "kurang", "tidak", "tapi", "tetapi", "atau", "juga", "sudah",
+        "belum", "bisa", "buat", "kalau", "kalo", "pas", "aja", "sih", "nya",
+        "yg", "ga", "gak", "enggak", "dong", "deh", "ya", "nih", "the", "of",
+        "laptop", "gaming", "bagus", "banget",
+    }
+    excluded_names = set(re.findall(r"[a-z0-9]+", str(laptop_info.get("merek") or "").lower()))
+    excluded_names.update(re.findall(r"[a-z0-9]+", str(laptop_info.get("nama") or "").lower()))
+    if matched_series:
+        excluded_names.update(re.findall(r"[a-z0-9]+", matched_series.lower()))
+    excluded_names.update(stopwords)
+
+    negative_reviews = {
+        review_id: review for review_id, review in reviews.items()
+        if any(review_id in ids for ids in aspect_reviews.values())
+    }
+    keyword_counts = Counter()
+    for review in negative_reviews.values():
+        words = re.findall(r"[a-zA-ZÀ-ÿ0-9]+", review["teks_bersih"].lower())
+        keyword_counts.update(
+            word for word in words if len(word) > 2 and word not in excluded_names
+        )
+    complaint_keywords = [
+        word for word, _ in keyword_counts.most_common(5)
+    ]
+
+    examples = []
+    seen_quotes = set()
+    informative_reviews = sorted(
+        negative_reviews.values(), key=lambda item: len(item["teks_asli"]), reverse=True
+    )
+    for review in informative_reviews:
+        quote = " ".join(review["teks_asli"].split())
+        normalized_quote = quote.casefold()
+        if len(quote) <= 25 or normalized_quote in seen_quotes:
+            continue
+        seen_quotes.add(normalized_quote)
+        examples.append({"teks_asli": quote, "sumber": review["sumber"]})
+        if len(examples) == 3:
+            break
+
+    total_reviews = len(reviews)
+    if top_issues:
+        issue_descriptions = [
+            f"{'keluhan umum' if issue['aspek'].lower() == 'umum' else issue['aspek']} "
+            f"({round(issue['persentase'])}%)"
+            for issue in top_issues[:2]
+        ]
+        issue_text = " dan ".join(issue_descriptions)
+        keyword_text = ", ".join(complaint_keywords)
+        summary = (
+            f"Dari {total_reviews} ulasan seri {matched_series or laptop_info.get('nama')}, "
+            f"keluhan terbanyak berfokus pada aspek {issue_text}"
+            f"{', dengan sorotan utama terkait ' + keyword_text if keyword_text else ''}."
+        )
+    else:
+        summary = (
+            f"Dari {total_reviews} ulasan seri {matched_series or laptop_info.get('nama')}, "
+            "belum ditemukan pola keluhan negatif yang dominan."
+        )
+
+    return {
+        "total_ulasan": total_reviews,
+        "sentiment_by_aspect": [
+            {"aspek": aspect, **counts}
+            for aspect, counts in sorted(
+                sentiment_by_aspect.items(),
+                key=lambda item: -sum(item[1].values())
+            )
+        ],
+        "rangkuman_isu": summary,
+        "top_isu": top_issues,
+        "kata_kunci_keluhan": complaint_keywords,
+        "contoh_keluhan": examples,
+    }
+
+
 @main_bp.route("/api/sentiment/overview", methods=["GET"])
 @main_bp.route("/api/sentiment/all", methods=["GET"])
 def get_sentiment_overview():
@@ -793,10 +954,10 @@ def get_sentiment_overview():
 @main_bp.route("/api/sentiment/<int:produk_id>", methods=["GET"])
 def get_sentiment_product(produk_id: int):
     """
-    Mengambil sentimen untuk produk laptop tertentu.
+    Mengambil sentimen untuk produk laptop dan ulasan yang menyebut seri laptopnya.
     Jika produk_id tidak ditemukan di database -> 404.
-    Jika produk_id belum memiliki ulasan tertaut (karena produk_id ulasan YouTube NULL),
-    otomatis berikan fallback data sentimen keseluruhan pasar dengan flag "is_global_fallback": true.
+    Jika tidak ada ulasan yang tertaut atau menyebut kata kunci seri, gunakan fallback
+    data sentimen keseluruhan pasar dengan flag "is_global_fallback": true.
     """
     try:
         with get_db_connection() as conn:
@@ -817,35 +978,95 @@ def get_sentiment_product(produk_id: int):
                 "merek": laptop_row["merek"]
             }
 
-            # Cek ulasan langsung terhubung ke produk_id
+            series_keywords = extract_series_keywords(laptop_info["nama"], laptop_info["merek"])
+            match_conditions = ["r.produk_id = ?"]
+            query_params = [produk_id]
+            for keyword in series_keywords:
+                match_conditions.extend([
+                    "LOWER(COALESCE(r.teks_asli, '')) LIKE ?",
+                    "LOWER(COALESCE(r.teks_bersih, '')) LIKE ?",
+                ])
+                keyword_pattern = f"%{keyword.lower()}%"
+                query_params.extend([keyword_pattern, keyword_pattern])
+
             cursor.execute("""
-                SELECT s.aspek, s.label_sentimen, COUNT(*) as count, AVG(s.skor) as avg_score
+                SELECT r.id AS review_id, r.teks_asli, r.teks_bersih, r.sumber,
+                       s.aspek, s.label_sentimen, s.skor
                 FROM sentiment_results s
                 JOIN reviews r ON s.review_id = r.id
-                WHERE r.produk_id = ?
-                GROUP BY s.aspek, s.label_sentimen
-            """, (produk_id,))
-            stats_rows = cursor.fetchall()
+                WHERE """ + " OR ".join(match_conditions), query_params)
+            matched_rows = cursor.fetchall()
 
-            is_global_fallback = False
-            # Jika belum ada ulasan langsung, gunakan fallback sentimen pasar keseluruhan
-            if not stats_rows:
-                is_global_fallback = True
+            is_global_fallback = not matched_rows
+            if is_global_fallback:
                 cursor.execute("""
-                    SELECT s.aspek, s.label_sentimen, COUNT(*) as count, AVG(s.skor) as avg_score
+                    SELECT r.id AS review_id, r.teks_asli, r.teks_bersih, r.sumber,
+                           s.aspek, s.label_sentimen, s.skor
                     FROM sentiment_results s
                     JOIN reviews r ON s.review_id = r.id
-                    GROUP BY s.aspek, s.label_sentimen
                 """)
-                stats_rows = cursor.fetchall()
+                review_rows = cursor.fetchall()
+                matched_series = None
+            else:
+                review_rows = matched_rows
+                matched_series = next(
+                    (
+                        keyword for keyword in series_keywords
+                        if any(
+                            keyword.lower() in f"{row['teks_asli'] or ''} {row['teks_bersih'] or ''}".lower()
+                            for row in matched_rows
+                        )
+                    ),
+                    series_keywords[0] if series_keywords else None,
+                )
 
+            cursor.execute("""
+                SELECT label, jumlah_ulasan
+                FROM complaint_clusters
+                ORDER BY cluster_no ASC
+            """)
+            issue_rows = cursor.fetchall()
+
+        stats_by_aspect_sentiment = defaultdict(lambda: {"count": 0, "score_sum": 0.0})
+        for row in review_rows:
+            key = (row["aspek"], str(row["label_sentimen"] or "").lower())
+            stats_by_aspect_sentiment[key]["count"] += 1
+            stats_by_aspect_sentiment[key]["score_sum"] += row["skor"] or 0.0
+        stats_rows = [
+            {
+                "aspek": aspect,
+                "label_sentimen": sentiment,
+                "count": values["count"],
+                "avg_score": values["score_sum"] / values["count"],
+            }
+            for (aspect, sentiment), values in stats_by_aspect_sentiment.items()
+        ]
         result = aggregate_sentiment_rows(stats_rows)
+        complaints = build_complaint_summary(review_rows, laptop_info, matched_series)
+        result["total_ulasan"] = complaints["total_ulasan"]
+        issue_label_map = {
+            "Isu Mati Total & Mobo": "Laptop mati total",
+            "Daya & Pengisian Baterai": "Baterai cepat habis atau sulit diisi",
+            "Kerusakan Fisik & Build Quality": "Bodi atau komponen mudah rusak",
+            "Suhu Panas & Kipas (Thermals)": "Laptop cepat panas atau kipas berisik",
+        }
+        issue_tags = [
+            {
+                "label": issue_label_map.get(row["label"], "Isu lain pada laptop"),
+                "jumlah_ulasan": row["jumlah_ulasan"],
+            }
+            for row in issue_rows
+        ]
 
         return jsonify({
             "success": True,
             "produk_id": produk_id,
             "laptop": laptop_info,
             "is_global_fallback": is_global_fallback,
+            "issue_tags_are_global": True,
+            "issue_tags": issue_tags,
+            "matched_series": matched_series,
+            **complaints,
             **result
         }), 200
 
