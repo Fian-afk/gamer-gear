@@ -21,6 +21,10 @@ const GamerGearState = {
     }
 };
 
+let predictAbortController = null;
+let predictRequestSequence = 0;
+let lastSuccessfulPrediction = null;
+
 /**
  * Format angka ke format mata uang Rupiah Indonesia (Rp 15.000.000)
  */
@@ -617,6 +621,31 @@ function renderCatalogCards(laptops) {
 // 6. Simulator Estimasi Harga Wajar (POST /api/predict)
 // =============================================================================
 
+function resetPredictButton() {
+    const btnSubmit = document.getElementById("btn-predict");
+    if (!btnSubmit) return;
+    btnSubmit.disabled = false;
+    btnSubmit.removeAttribute("aria-busy");
+    btnSubmit.innerHTML = `<i class="fa-solid fa-calculator mr-2"></i> Hitung Estimasi Harga Wajar`;
+}
+
+function invalidatePredictRequest() {
+    if (predictAbortController) {
+        predictAbortController.abort();
+        predictAbortController = null;
+        predictRequestSequence += 1;
+        resetPredictButton();
+    }
+
+    const resultBox = document.getElementById("predict-result-box");
+    const staleBanner = document.getElementById("predict-stale-banner");
+    if (resultBox && !resultBox.classList.contains("hidden")) {
+        resultBox.classList.add("opacity-60");
+        document.getElementById("res-recalculated-note")?.classList.add("hidden");
+        staleBanner?.classList.remove("hidden");
+    }
+}
+
 async function handlePredictPrice(e) {
     if (e) e.preventDefault();
 
@@ -631,72 +660,96 @@ async function handlePredictPrice(e) {
     const btnSubmit = document.getElementById("btn-predict");
     const resultBox = document.getElementById("predict-result-box");
 
-    const ram_gb = parseInt(ramInput.value) || 16;
-    const ssd_gb = parseInt(ssdInput.value) || 512;
-    const layar_inci = parseFloat(screenInput.value) || 15.6;
-    const refresh_rate = parseInt(refreshInput.value) || 144;
-    const tier_performa = tierInput && tierInput.value ? parseFloat(tierInput.value) : undefined;
-    const cpu = cpuInput ? cpuInput.value.trim() : "";
-    const gpu = gpuInput ? gpuInput.value.trim() : "";
-    const harga_listing = priceInput ? priceInput.value.trim() : "";
+    if (predictAbortController) predictAbortController.abort();
+    const requestId = ++predictRequestSequence;
+    const controller = new AbortController();
+    predictAbortController = controller;
 
     if (btnSubmit) {
         btnSubmit.disabled = true;
-        btnSubmit.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-2"></i> Mengestimasi Harga...`;
+        btnSubmit.setAttribute("aria-busy", "true");
+        btnSubmit.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-2"></i> Menghitung...`;
     }
 
     try {
         const payload = {
-            ram_gb,
-            ssd_gb,
-            layar_inci,
-            refresh_rate,
-            harga_listing: harga_listing || undefined
+            cpu: cpuInput ? cpuInput.value.trim() : "",
+            gpu: gpuInput ? gpuInput.value.trim() : "",
+            ram_gb: Number(ramInput.value),
+            ssd_gb: Number(ssdInput.value),
+            layar_inci: Number(screenInput.value),
+            refresh_rate: Number(refreshInput.value),
+            harga_listing: priceInput && priceInput.value.trim()
+                ? priceInput.value.trim()
+                : undefined
         };
-        if (tier_performa !== undefined && !isNaN(tier_performa)) {
-            payload.tier_performa = tier_performa;
-        } else {
-            payload.cpu = cpu;
-            payload.gpu = gpu;
+        if (tierInput && tierInput.value.trim()) {
+            payload.tier_performa = Number(tierInput.value);
         }
 
         const response = await fetch("/api/predict", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payload)
+            body: JSON.stringify(payload),
+            signal: controller.signal
         });
 
         const data = await response.json();
+        if (requestId !== predictRequestSequence || controller.signal.aborted) return;
 
         if (response.ok && data.success) {
-            renderPredictResult(data);
+            const inputSnapshot = JSON.stringify(payload);
+            const unchangedEstimate = Boolean(
+                lastSuccessfulPrediction
+                && lastSuccessfulPrediction.inputSnapshot !== inputSnapshot
+                && lastSuccessfulPrediction.hargaPrediksi === data.harga_prediksi
+            );
+            renderPredictResult(data, unchangedEstimate);
+            lastSuccessfulPrediction = {
+                inputSnapshot,
+                hargaPrediksi: data.harga_prediksi
+            };
             if (resultBox) {
                 resultBox.classList.remove("hidden");
                 resultBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
             }
-            showToast("Estimasi harga wajar berhasil dihitung!", "success");
+            showToast("Estimasi harga berhasil diperbarui!", "success");
         } else {
             showToast(data.error || "Gagal mengestimasi harga laptop.", "error");
         }
     } catch (err) {
-        console.error("Error predict price:", err);
-        showToast("Terjadi kesalahan jaringan saat menghitung prediksi harga.", "error");
+        if (!controller.signal.aborted && requestId === predictRequestSequence) {
+            console.error("Error predict price:", err);
+            showToast("Terjadi kesalahan jaringan saat menghitung prediksi harga.", "error");
+        }
     } finally {
-        if (btnSubmit) {
-            btnSubmit.disabled = false;
-            btnSubmit.innerHTML = `<i class="fa-solid fa-calculator mr-2"></i> Hitung Estimasi Harga Wajar`;
+        if (requestId === predictRequestSequence) {
+            if (predictAbortController === controller) predictAbortController = null;
+            resetPredictButton();
         }
     }
 }
 
-function renderPredictResult(data) {
+function renderPredictResult(data, unchangedEstimate = false) {
     const predPriceEl = document.getElementById("res-pred-price");
     const listingPriceEl = document.getElementById("res-listing-price");
     const diffPriceEl = document.getElementById("res-diff-price");
     const statusBadgeEl = document.getElementById("res-status-badge");
     const statusDescEl = document.getElementById("res-status-desc");
+    const resultBox = document.getElementById("predict-result-box");
+    const staleBanner = document.getElementById("predict-stale-banner");
+    const elapsedTimeEl = document.getElementById("res-elapsed-time");
+    const recalculatedNote = document.getElementById("res-recalculated-note");
 
     if (predPriceEl) predPriceEl.textContent = data.harga_prediksi_formatted;
+    if (elapsedTimeEl) {
+        elapsedTimeEl.textContent = `Selesai dalam ${Number(data.elapsed_ms).toFixed(2)} ms`;
+    }
+    if (recalculatedNote) {
+        recalculatedNote.classList.toggle("hidden", !unchangedEstimate);
+    }
+    resultBox?.classList.remove("opacity-60");
+    staleBanner?.classList.add("hidden");
 
     if (data.harga_listing) {
         if (listingPriceEl) listingPriceEl.textContent = data.harga_listing_formatted;
@@ -733,6 +786,7 @@ function renderPredictResult(data) {
 
         document.getElementById("res-comparison-group")?.classList.remove("hidden");
     } else {
+        if (statusDescEl) statusDescEl.textContent = "";
         document.getElementById("res-comparison-group")?.classList.add("hidden");
     }
 }
@@ -1607,6 +1661,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const predictForm = document.getElementById("form-predict-price");
     if (predictForm) {
         predictForm.addEventListener("submit", handlePredictPrice);
+        predictForm.addEventListener("input", invalidatePredictRequest);
+        predictForm.addEventListener("change", invalidatePredictRequest);
     }
 
     // 8. Daftarkan Event Listener Chatbot

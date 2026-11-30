@@ -142,15 +142,22 @@ def test_predict_price_valid(client):
         "ram_gb": 16,
         "ssd_gb": 512,
         "layar_inci": 15.6,
-        "refresh_rate": 144,
+        "refresh_rate": 120,
         "tier_performa": 2.5,
         "harga_listing": 18000000
     }
     response = client.post("/api/predict", json=payload)
     assert response.status_code == 200
     data = response.get_json()
+    model = routes.get_price_model()
+    model_features = [
+        payload[name] for name in model.feature_names_in_
+    ]
+    expected_price = int(round(model.predict(
+        routes.pd.DataFrame([model_features], columns=model.feature_names_in_)
+    )[0]))
     assert data["success"] is True
-    assert "harga_prediksi" in data
+    assert data["harga_prediksi"] == expected_price
     assert data["harga_prediksi"] > 0
     assert "harga_prediksi_formatted" in data
     assert "status_kelayakan" in data
@@ -158,6 +165,23 @@ def test_predict_price_valid(client):
     assert "selisih_harga" in data
     assert "skor_value" in data
     assert "status_value" in data
+    assert data["parsed_input"]["refresh_rate"] == 120
+    assert data["parsed_input"]["harga_listing"] == 18000000
+    assert data["elapsed_ms"] < 50
+    assert routes.get_price_model().n_jobs == 1
+
+
+def test_component_tier_substring_lookup_skips_chatbot_and_fuzzy(client, monkeypatch):
+    cpu_name = routes._cpu_tier_names[0]
+    expected_tier = routes._cpu_tier_lookup[cpu_name]
+
+    def unexpected_fallback(*args, **kwargs):
+        pytest.fail("A known tier substring should not use chatbot or RapidFuzz.")
+
+    monkeypatch.setattr(routes, "get_chatbot_engine", unexpected_fallback)
+    monkeypatch.setattr(routes.process, "extractOne", unexpected_fallback)
+
+    assert routes.map_component_to_tier(f"CPU: {cpu_name}", "cpu") == expected_tier
 
 
 def test_predict_price_invalid(client):

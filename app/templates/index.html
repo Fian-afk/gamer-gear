@@ -493,7 +493,7 @@
                         Simulator Estimasi Harga Wajar
                     </h2>
                     <p class="text-xs sm:text-sm text-slate-400 mt-2 max-w-xl mx-auto">
-                        Model AI Random Forest Regressor terlatih memprediksi harga wajar dari spesifikasi laptop yang kamu incar, agar kamu tidak tertipu barang kemahalan (*overpriced*).
+                        Model Random Forest Regressor ini membantu memperkirakan harga wajar laptop gaming incaranmu sebagai patokan awal agar tidak kemahalan. Perlu dicatat, data latih dan fitur inputnya masih terbatas sehingga hasil estimasi belum 100% akurat.
                     </p>
                 </div>
 
@@ -583,8 +583,13 @@
                         </div>
                     </form>
 
+                    <div id="predict-stale-banner" class="hidden mt-4 rounded-xl border border-amber-700/60 bg-amber-950/30 px-4 py-3 text-xs text-amber-200">
+                        <i class="fa-solid fa-triangle-exclamation mr-1.5"></i>
+                        Spesifikasi berubah — klik tombol Hitung untuk memperbarui estimasi
+                    </div>
+
                     <!-- Dynamic Output Prediksi -->
-                    <div id="predict-result-box" class="hidden mt-8 pt-8 border-t border-slate-800 animate-fade-in">
+                    <div id="predict-result-box" class="hidden opacity-60 transition-opacity duration-200 mt-8 pt-8 border-t border-slate-800 animate-fade-in">
                         <div class="p-6 rounded-2xl bg-slate-950 border border-slate-800 flex flex-col md:flex-row items-center justify-between gap-6">
                             <div class="text-center md:text-left">
                                 <span class="text-xs uppercase font-bold tracking-widest text-slate-400">Hasil Estimasi Harga Wajar AI:</span>
@@ -601,6 +606,10 @@
                             </div>
                         </div>
                         <p id="res-status-desc" class="text-xs text-slate-400 text-center mt-3"></p>
+                        <p id="res-recalculated-note" class="hidden text-xs text-cyan-300 text-center mt-3">
+                            Spesifikasi baru telah dihitung ulang — perubahan input tidak mengubah rentang harga pasar pada model.
+                        </p>
+                        <p id="res-elapsed-time" class="text-[11px] text-slate-500 text-center mt-2"></p>
                     </div>
                 </div>
             </div>

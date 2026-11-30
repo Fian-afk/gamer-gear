@@ -8,11 +8,14 @@ chatbot rule-based, komparasi laptop, serta panel admin unanswered queries.
 import os
 import re
 import json
+import math
 import sqlite3
+import time
 from collections import Counter, defaultdict
 from typing import Optional, Dict, Any, List, Tuple, Set
 
 import joblib
+import numpy as np
 import pandas as pd
 from flask import Blueprint, render_template, request, jsonify, current_app
 from rapidfuzz import process, fuzz
@@ -38,8 +41,14 @@ MODEL_PATH = PRIMARY_MODEL_PATH if os.path.exists(PRIMARY_MODEL_PATH) else SECON
 
 # Cache resource agar efisien
 _cached_price_model = None
+_cached_price_forest = None
 _cached_chatbot_engine = None
 _cached_game_data = None
+_cpu_tier_lookup = None
+_gpu_tier_lookup = None
+_cpu_tier_names = None
+_gpu_tier_names = None
+_prediction_resources_initialized = False
 
 
 def get_db_connection() -> sqlite3.Connection:
@@ -63,6 +72,8 @@ def get_price_model():
             _cached_price_model = joblib.load(target_path)
         except Exception as e:
             raise RuntimeError(f"Gagal memuat model laptop_price_model.pkl: {str(e)}")
+    if hasattr(_cached_price_model, "n_jobs"):
+        _cached_price_model.n_jobs = 1
     return _cached_price_model
 
 
@@ -83,6 +94,135 @@ def get_game_requirements_data() -> Dict[str, Any]:
         with open(GAME_REQ_PATH, "r", encoding="utf-8") as f:
             _cached_game_data = json.load(f)
     return _cached_game_data
+
+
+def predict_single_row(model: Any, model_features: Dict[str, float]) -> float:
+    """Prediksi satu baris tanpa joblib parallel overhead untuk RandomForestRegressor."""
+    feature_names = [
+        str(name) for name in getattr(
+            model,
+            "feature_names_in_",
+            ["ram_gb", "ssd_gb", "layar_inci", "refresh_rate", "tier_performa"],
+        )
+    ]
+    ordered_values = [model_features[name] for name in feature_names]
+
+    if _cached_price_forest and _cached_price_forest["model"] is model:
+        forest = _cached_price_forest
+        rows = np.arange(forest["tree_count"])
+        nodes = np.zeros(forest["tree_count"], dtype=np.intp)
+        input_values = np.asarray(ordered_values)
+        while True:
+            left_children = forest["children_left"][rows, nodes]
+            active_rows = rows[left_children != -1]
+            if active_rows.size == 0:
+                break
+
+            active_nodes = nodes[active_rows]
+            feature_indexes = forest["features"][active_rows, active_nodes]
+            go_left = (
+                input_values[feature_indexes]
+                <= forest["thresholds"][active_rows, active_nodes]
+            )
+            nodes[active_rows] = np.where(
+                go_left,
+                forest["children_left"][active_rows, active_nodes],
+                forest["children_right"][active_rows, active_nodes],
+            )
+
+        return float(np.mean(forest["values"][rows, nodes]))
+
+    estimators = getattr(model, "estimators_", None)
+    if (
+        model.__class__.__name__ == "RandomForestRegressor"
+        and estimators
+        and getattr(model, "n_outputs_", 1) == 1
+    ):
+        total_prediction = 0.0
+        for estimator in estimators:
+            tree = estimator.tree_
+            node = 0
+            while tree.children_left[node] != -1:
+                feature_index = tree.feature[node]
+                if ordered_values[feature_index] <= tree.threshold[node]:
+                    node = tree.children_left[node]
+                else:
+                    node = tree.children_right[node]
+            total_prediction += float(tree.value[node][0][0])
+        return total_prediction / len(estimators)
+
+    input_df = pd.DataFrame([ordered_values], columns=feature_names)
+    return float(model.predict(input_df)[0])
+
+
+def _prepare_price_forest(model: Any) -> None:
+    global _cached_price_forest
+    estimators = getattr(model, "estimators_", None)
+    if (
+        model.__class__.__name__ != "RandomForestRegressor"
+        or not estimators
+        or getattr(model, "n_outputs_", 1) != 1
+    ):
+        _cached_price_forest = None
+        return
+
+    tree_count = len(estimators)
+    max_nodes = max(estimator.tree_.node_count for estimator in estimators)
+    children_left = np.full((tree_count, max_nodes), -1, dtype=np.intp)
+    children_right = np.full((tree_count, max_nodes), -1, dtype=np.intp)
+    features = np.full((tree_count, max_nodes), -1, dtype=np.intp)
+    thresholds = np.zeros((tree_count, max_nodes), dtype=np.float64)
+    values = np.zeros((tree_count, max_nodes), dtype=np.float64)
+
+    for row, estimator in enumerate(estimators):
+        tree = estimator.tree_
+        node_count = tree.node_count
+        children_left[row, :node_count] = tree.children_left
+        children_right[row, :node_count] = tree.children_right
+        features[row, :node_count] = tree.feature
+        thresholds[row, :node_count] = tree.threshold
+        values[row, :node_count] = tree.value[:, 0, 0]
+
+    _cached_price_forest = {
+        "model": model,
+        "tree_count": tree_count,
+        "children_left": children_left,
+        "children_right": children_right,
+        "features": features,
+        "thresholds": thresholds,
+        "values": values,
+    }
+
+
+def _build_component_tier_lookups(data: Dict[str, Any]) -> None:
+    global _cpu_tier_lookup, _gpu_tier_lookup, _cpu_tier_names, _gpu_tier_names
+
+    cpu_tiers = data.get("cpu_tiers", {})
+    gpu_tiers = data.get("gpu_tiers", {})
+    _cpu_tier_lookup = {str(name).casefold().strip(): tier for name, tier in cpu_tiers.items()}
+    _gpu_tier_lookup = {str(name).casefold().strip(): tier for name, tier in gpu_tiers.items()}
+    _cpu_tier_names = sorted(_cpu_tier_lookup, key=len, reverse=True)
+    _gpu_tier_names = sorted(_gpu_tier_lookup, key=len, reverse=True)
+
+
+def initialize_prediction_resources() -> None:
+    """Muat model prediksi dan data tier sekali saat aplikasi dimulai."""
+    global _prediction_resources_initialized
+    if _prediction_resources_initialized:
+        return
+
+    model = get_price_model()
+    _prepare_price_forest(model)
+    _build_component_tier_lookups(get_game_requirements_data())
+    warmup_features = {
+        "ram_gb": 16,
+        "ssd_gb": 512,
+        "layar_inci": 15.6,
+        "refresh_rate": 144,
+        "tier_performa": 2.5,
+    }
+    predict_single_row(model, warmup_features)
+    _prediction_resources_initialized = True
 
 
 def parse_budget_input(budget_raw: Any) -> Optional[int]:
@@ -112,6 +252,35 @@ def parse_budget_input(budget_raw: Any) -> Optional[int]:
     return None
 
 
+def parse_prediction_listing_price(value: Any) -> Optional[int]:
+    """Parse harga dari format angka, pemisah ribuan, atau singkatan juta tanpa chatbot."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if isinstance(value, (int, float)):
+        return int(value) if math.isfinite(value) and value > 0 else None
+
+    normalized = re.sub(r"^(?:rp|idr)\s*", "", str(value).strip().casefold())
+    normalized = normalized.replace(" ", "")
+    multiplier = 1
+    suffix_match = re.search(r"(juta|jt|million|m)$", normalized)
+    if suffix_match:
+        multiplier = 1_000_000
+        normalized = normalized[:suffix_match.start()]
+        normalized = normalized.replace(",", ".")
+    elif re.fullmatch(r"\d{1,3}(?:[.,]\d{3})+", normalized):
+        normalized = re.sub(r"[.,]", "", normalized)
+    else:
+        normalized = normalized.replace(",", ".")
+
+    try:
+        amount = float(normalized) * multiplier
+    except ValueError:
+        return None
+    if not math.isfinite(amount) or amount <= 0:
+        return None
+    return int(amount)
+
+
 def map_component_to_tier(
     text: Any,
     comp_type: str,
@@ -132,34 +301,45 @@ def map_component_to_tier(
     if text_str.isdigit():
         return max(1, min(10, int(text_str)))
 
-    engine = get_chatbot_engine()
-    data = get_game_requirements_data()
+    if _cpu_tier_lookup is None or _gpu_tier_lookup is None:
+        _build_component_tier_lookups(get_game_requirements_data())
 
+    normalized_text = text_str.casefold()
     if comp_type.lower() == "cpu":
-        # Coba ekstrak via chatbot engine
-        extracted = engine.extract_cpus(text_str)
-        if extracted and "tier" in extracted[0]:
-            return extracted[0]["tier"]
-
-        # Coba RapidFuzz terhadap kunci cpu_tiers
-        cpu_tiers = data.get("cpu_tiers", {})
-        if cpu_tiers:
-            match = process.extractOne(text_str.lower(), list(cpu_tiers.keys()), scorer=fuzz.partial_ratio)
-            if match and match[1] >= 65:
-                return cpu_tiers[match[0]]
-
+        tier_lookup = _cpu_tier_lookup
+        tier_names = _cpu_tier_names
+        extract_components = lambda engine: engine.extract_cpus(text_str)
     elif comp_type.lower() == "gpu":
-        # Coba ekstrak via chatbot engine
-        extracted = engine.extract_gpus(text_str)
+        tier_lookup = _gpu_tier_lookup
+        tier_names = _gpu_tier_names
+        extract_components = lambda engine: engine.extract_gpus(text_str)
+    else:
+        tier_lookup = {}
+        tier_names = []
+        extract_components = None
+
+    exact_tier = tier_lookup.get(normalized_text)
+    if exact_tier is not None:
+        return max(1, min(10, int(round(exact_tier))))
+
+    for tier_name in tier_names:
+        if tier_name in normalized_text:
+            return max(1, min(10, int(round(tier_lookup[tier_name]))))
+
+    if extract_components:
+        engine = get_chatbot_engine()
+        extracted = extract_components(engine)
         if extracted and "tier" in extracted[0]:
             return extracted[0]["tier"]
 
-        # Coba RapidFuzz terhadap kunci gpu_tiers
-        gpu_tiers = data.get("gpu_tiers", {})
-        if gpu_tiers:
-            match = process.extractOne(text_str.lower(), list(gpu_tiers.keys()), scorer=fuzz.partial_ratio)
+        if tier_names:
+            match = process.extractOne(
+                normalized_text,
+                tier_names,
+                scorer=fuzz.partial_ratio,
+            )
             if match and match[1] >= 65:
-                return gpu_tiers[match[0]]
+                return max(1, min(10, int(round(tier_lookup[match[0]]))))
 
     # Fallback ke fallback_tier (misalnya tier_performa laptop) atau default 2
     if fallback_tier is not None and fallback_tier > 0:
@@ -464,10 +644,10 @@ def check_game_compatibility():
 @main_bp.route("/api/predict", methods=["POST"])
 def predict_price():
     """
-    Memuat laptop_price_model.pkl untuk memprediksi harga wajar laptop dari spesifikasi:
-    ram_gb, ssd_gb, layar_inci, refresh_rate, tier_performa (atau CPU & GPU), serta harga_listing opsional.
+    Memprediksi harga wajar laptop dari spesifikasi yang dikirim pengguna.
     Kembalikan harga_prediksi, selisih harga, dan status kelayakan harga ('Worth It', 'Harga Wajar', 'Overpriced').
     """
+    started_at = time.perf_counter()
     try:
         data = request.get_json(silent=True) or request.form.to_dict()
         if not data:
@@ -476,39 +656,61 @@ def predict_price():
                 "error": "Body request tidak boleh kosong. Kirimkan data JSON atau Form."
             }), 400
 
-        # Validasi numerik dasar
+        cpu_name = str(data.get("cpu") or "").strip()
+        gpu_name = str(data.get("gpu") or "").strip()
         try:
-            ram_gb = int(data.get("ram_gb", 0))
-            ssd_gb = int(data.get("ssd_gb", 0))
+            ram_value = float(data.get("ram_gb", 0))
+            ssd_value = float(data.get("ssd_gb", 0))
             layar_inci = float(data.get("layar_inci", 0))
-            refresh_rate = int(data.get("refresh_rate", 0))
+            refresh_value = float(data.get("refresh_rate", 0))
         except (ValueError, TypeError) as e:
             return jsonify({
                 "success": False,
                 "error": f"Format spesifikasi numerik tidak valid: {e}"
             }), 400
 
-        if ram_gb <= 0 or ssd_gb <= 0 or layar_inci <= 0 or refresh_rate <= 0:
+        numeric_values = (ram_value, ssd_value, layar_inci, refresh_value)
+        if not all(math.isfinite(value) for value in numeric_values):
             return jsonify({
                 "success": False,
-                "error": "Nilai spesifikasi (RAM, SSD, Layar, Refresh Rate) harus lebih besar dari 0."
+                "error": "Semua spesifikasi numerik harus berupa angka yang valid."
+            }), 400
+        if (
+            ram_value <= 0
+            or ssd_value <= 0
+            or layar_inci <= 0
+            or refresh_value <= 0
+            or not ram_value.is_integer()
+            or not ssd_value.is_integer()
+            or not refresh_value.is_integer()
+        ):
+            return jsonify({
+                "success": False,
+                "error": "RAM, SSD, dan Refresh Rate harus bilangan bulat positif; ukuran layar harus lebih besar dari 0."
             }), 400
 
-        # Tier Performa
-        tier_performa = data.get("tier_performa")
-        if tier_performa is not None and str(tier_performa).strip() != "":
+        ram_gb = int(ram_value)
+        ssd_gb = int(ssd_value)
+        refresh_rate = int(refresh_value)
+        tier_performa_raw = data.get("tier_performa")
+        if tier_performa_raw is not None and str(tier_performa_raw).strip() != "":
             try:
-                tier_performa = float(tier_performa)
-            except (ValueError, TypeError):
-                tier_performa = 3.0
+                tier_performa = float(tier_performa_raw)
+            except (ValueError, TypeError) as e:
+                return jsonify({
+                    "success": False,
+                    "error": f"Format tier_performa tidak valid: {e}"
+                }), 400
+            if not math.isfinite(tier_performa) or tier_performa <= 0:
+                return jsonify({
+                    "success": False,
+                    "error": "tier_performa harus berupa angka positif yang valid."
+                }), 400
         else:
-            cpu_name = str(data.get("cpu", "")).strip()
-            gpu_name = str(data.get("gpu", "")).strip()
             c_tier = map_component_to_tier(cpu_name, "cpu") if cpu_name else 3
             g_tier = map_component_to_tier(gpu_name, "gpu") if gpu_name else 3
             tier_performa = round((c_tier + g_tier) / 2.0, 1)
 
-        # Siapkan DataFrame input sesuai fitur model
         model = get_price_model()
         features = getattr(
             model,
@@ -516,15 +718,29 @@ def predict_price():
             ["ram_gb", "ssd_gb", "layar_inci", "refresh_rate", "tier_performa"]
         )
 
-        input_df = pd.DataFrame([{
+        parsed_input = {
+            "cpu": cpu_name,
+            "gpu": gpu_name,
             "ram_gb": ram_gb,
             "ssd_gb": ssd_gb,
             "layar_inci": layar_inci,
             "refresh_rate": refresh_rate,
+            "harga_listing": parse_prediction_listing_price(data.get("harga_listing")),
             "tier_performa": tier_performa
-        }])[list(features)]
+        }
+        model_features = {
+            "ram_gb": ram_gb,
+            "ssd_gb": ssd_gb,
+            "layar_inci": layar_inci,
+            "refresh_rate": refresh_rate,
+            "tier_performa": tier_performa,
+        }
+        feature_names = [str(name) for name in features]
+        missing_features = [name for name in feature_names if name not in model_features]
+        if missing_features:
+            raise ValueError(f"Fitur model tidak didukung: {', '.join(missing_features)}")
 
-        predicted_raw = model.predict(input_df)[0]
+        predicted_raw = predict_single_row(model, model_features)
         harga_prediksi = int(round(predicted_raw))
 
         # Analisis Kelayakan Harga (Worth It, Harga Wajar, Overpriced)
@@ -532,8 +748,7 @@ def predict_price():
         status_kelayakan = None
         selisih_harga = None
 
-        harga_listing_raw = data.get("harga_listing")
-        harga_listing = parse_budget_input(harga_listing_raw)
+        harga_listing = parsed_input["harga_listing"]
 
         if harga_listing and harga_prediksi > 0:
             selisih_harga = harga_prediksi - harga_listing
@@ -546,6 +761,7 @@ def predict_price():
             else:
                 status_kelayakan = "Overpriced"
 
+        elapsed_ms = round((time.perf_counter() - started_at) * 1000, 3)
         return jsonify({
             "success": True,
             "harga_prediksi": harga_prediksi,
@@ -563,7 +779,9 @@ def predict_price():
                 "layar_inci": layar_inci,
                 "refresh_rate": refresh_rate,
                 "tier_performa": tier_performa
-            }
+            },
+            "parsed_input": parsed_input,
+            "elapsed_ms": elapsed_ms
         }), 200
 
     except Exception as e:
