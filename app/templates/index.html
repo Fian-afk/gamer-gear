@@ -258,10 +258,10 @@
                         <div class="col-span-full">
                             <label class="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-2 flex items-center justify-between">
                                 <span><i class="fa-solid fa-gamepad text-cyan-400 mr-1.5"></i> Game yang Ingin Dimainkan *</span>
-                                <span class="text-[10px] text-slate-400 font-normal">Pilih dari dropdown atau ketik nama game</span>
+                                <span id="game-catalog-count" class="text-[10px] text-slate-400 font-normal">Cari dari katalog 400+ game atau ketik namanya</span>
                             </label>
                             <div class="relative r-combobox-wrapper" id="wrapper-check-game">
-                                <input type="text" id="check-game-name" autocomplete="off" placeholder="Contoh: Black Myth: Wukong, Valorant, GTA V, Cyberpunk 2077..." required
+                                <input type="text" id="check-game-name" autocomplete="off" placeholder="Ketik nama game dari 400+ judul (misal: Elden Ring, GTA V, Rust)..." required
                                     class="w-full px-4 py-3.5 pr-10 rounded-xl bg-slate-950 border border-slate-700/80 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition">
                                 <button type="button" class="r-searchable-chevron absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-cyan-400 focus:outline-none transition-colors" tabindex="-1">
                                     <i class="fa-solid fa-chevron-down r-dropdown-icon text-xs transition-transform duration-200"></i>
@@ -341,7 +341,6 @@
                         <div class="text-left md:text-right">
                             <div class="text-[10px] uppercase font-bold tracking-widest text-slate-400">Estimasi Performa</div>
                             <div id="check-performance-text" class="text-lg sm:text-xl font-black text-cyan-400 font-heading"></div>
-                            <div id="check-game-elapsed" class="text-[10px] text-slate-500 mt-1"></div>
                         </div>
                     </div>
 
@@ -593,7 +592,7 @@
                     <div id="predict-result-box" class="hidden opacity-60 transition-opacity duration-200 mt-8 pt-8 border-t border-slate-800 animate-fade-in">
                         <div class="p-6 rounded-2xl bg-slate-950 border border-slate-800 flex flex-col md:flex-row items-center justify-between gap-6">
                             <div class="text-center md:text-left">
-                                <span class="text-xs uppercase font-bold tracking-widest text-slate-400">Hasil Estimasi Harga Wajar AI:</span>
+                                <span class="text-xs uppercase font-bold tracking-widest text-slate-400">Hasil Estimasi Harga Wajar:</span>
                                 <div id="res-pred-price" class="text-3xl sm:text-4xl font-heading font-black text-emerald-400 mt-1"></div>
                             </div>
                             <div id="res-comparison-group" class="hidden flex flex-col items-center md:items-end text-center md:text-right gap-1">
@@ -607,10 +606,6 @@
                             </div>
                         </div>
                         <p id="res-status-desc" class="text-xs text-slate-400 text-center mt-3"></p>
-                        <p id="res-recalculated-note" class="hidden text-xs text-cyan-300 text-center mt-3">
-                            Spesifikasi baru telah dihitung ulang — perubahan input tidak mengubah rentang harga pasar pada model.
-                        </p>
-                        <p id="res-elapsed-time" class="text-[11px] text-slate-500 text-center mt-2"></p>
                     </div>
                 </div>
             </div>

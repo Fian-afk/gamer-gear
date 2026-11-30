@@ -55,7 +55,10 @@ def test_get_options(client):
     data = response.get_json()
     assert data["success"] is True
     assert isinstance(data["games"], list)
-    assert len(data["games"]) > 0
+    assert data["total_games"] == len(data["games"])
+    assert data["total_games"] >= 392
+    assert data["games"] == sorted(data["games"], key=str.casefold)
+    assert "Grand Theft Auto VI" in data["games"]
     assert isinstance(data["cpu_tiers"], list)
     assert len(data["cpu_tiers"]) > 0
     assert isinstance(data["gpu_tiers"], list)
@@ -104,6 +107,20 @@ def test_check_game_valid(client):
             item = data["rekomendasi_laptop"][0]
             for field in ["id", "nama", "merek", "cpu", "gpu", "ram_gb", "ssd_gb", "harga_listing", "skor_value", "performa_game"]:
                 assert field in item
+
+
+def test_check_game_from_sqlite_catalog(client):
+    response = client.post("/api/check-game", json={
+        "game": "Grand Theft Auto VI",
+        "cpu": "Intel Core i7 13700H",
+        "gpu": "RTX 4060",
+        "ram_gb": 16,
+    })
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["game"]["nama_game"] == "Grand Theft Auto VI"
+    assert data["elapsed_ms"] < 10
 
 
 def test_check_game_recommendation_tier(client):

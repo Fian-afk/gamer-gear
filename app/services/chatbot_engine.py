@@ -17,6 +17,84 @@ BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 DEFAULT_DB_PATH = os.path.join(BASE_DIR, "data", "gamergear.db")
 DEFAULT_JSON_PATH = os.path.join(BASE_DIR, "data", "game_requirements.json")
 
+GAME_REQUIREMENT_FIELDS = (
+    "min_cpu", "min_gpu", "min_ram_gb", "rec_cpu", "rec_gpu",
+    "rec_ram_gb", "storage_gb", "min_cpu_tier", "min_gpu_tier",
+    "rec_cpu_tier", "rec_gpu_tier",
+)
+
+
+def load_all_games(db_path: str, json_data: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Gabungkan spesifikasi game SQLite dan alias/metadata game JSON."""
+    games_by_name: Dict[str, Dict[str, Any]] = {}
+
+    for game in json_data.get("games", []):
+        name = str(game.get("nama_game") or "").strip()
+        if name:
+            games_by_name[name.casefold()] = dict(game)
+
+    if os.path.exists(db_path):
+        with sqlite3.connect(db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            table_exists = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'game_requirements'"
+            ).fetchone()
+            if table_exists:
+                available_columns = {
+                    row["name"] for row in conn.execute("PRAGMA table_info(game_requirements)")
+                }
+                columns = ["nama_game"] + [
+                    field for field in GAME_REQUIREMENT_FIELDS if field in available_columns
+                ]
+                rows = conn.execute(
+                    f"SELECT {', '.join(columns)} FROM game_requirements"
+                ).fetchall()
+                for row in rows:
+                    name = str(row["nama_game"] or "").strip()
+                    if not name:
+                        continue
+
+                    key = name.casefold()
+                    existing = games_by_name.get(key, {})
+                    aliases = existing.get("aliases", [])
+                    merged = dict(existing)
+                    for field in columns:
+                        value = row[field]
+                        if field == "nama_game":
+                            continue
+                        if value is not None:
+                            merged[field] = value
+                    merged["nama_game"] = existing.get("nama_game", name)
+                    merged["aliases"] = aliases if isinstance(aliases, list) else []
+                    games_by_name[key] = merged
+
+    for game in games_by_name.values():
+        game["min_cpu_tier"] = _safe_game_number(game.get("min_cpu_tier"), 3)
+        game["min_gpu_tier"] = _safe_game_number(game.get("min_gpu_tier"), 3)
+        game["min_ram_gb"] = _safe_game_number(game.get("min_ram_gb"), 8)
+        game["rec_cpu_tier"] = _safe_game_number(
+            game.get("rec_cpu_tier"), game["min_cpu_tier"]
+        )
+        game["rec_gpu_tier"] = _safe_game_number(
+            game.get("rec_gpu_tier"), game["min_gpu_tier"]
+        )
+        game["rec_ram_gb"] = _safe_game_number(
+            game.get("rec_ram_gb"), game["min_ram_gb"]
+        )
+        game["storage_gb"] = _safe_game_number(game.get("storage_gb"), 50)
+
+    return sorted(
+        games_by_name.values(),
+        key=lambda game: game["nama_game"].casefold(),
+    )
+
+
+def _safe_game_number(value: Any, default: int) -> int:
+    try:
+        return int(value) if value is not None else default
+    except (TypeError, ValueError):
+        return default
+
 
 def format_rupiah(amount: int) -> str:
     """Format integer rupiah menjadi string berformat 'Rp 15.000.000'."""
@@ -29,9 +107,15 @@ def format_rupiah(amount: int) -> str:
 class ChatbotEngine:
     """Mesin Chatbot Rule-Based untuk GamerGear."""
 
-    def __init__(self, db_path: Optional[str] = None, json_path: Optional[str] = None):
+    def __init__(
+        self,
+        db_path: Optional[str] = None,
+        json_path: Optional[str] = None,
+        knowledge_base: Optional[Dict[str, Any]] = None,
+    ):
         self.db_path = db_path or DEFAULT_DB_PATH
         self.json_path = json_path or DEFAULT_JSON_PATH
+        self.knowledge_base = knowledge_base
 
         # Muat basis pengetahuan
         self.gpu_tiers: Dict[str, int] = {}
@@ -42,16 +126,19 @@ class ChatbotEngine:
         self._init_db_tables()
 
     def _load_knowledge_base(self) -> None:
-        """Memuat gpu_tiers, cpu_tiers, dan games dari file JSON."""
-        if not os.path.exists(self.json_path):
-            raise FileNotFoundError(f"Knowledge base tidak ditemukan di: {self.json_path}")
+        """Memuat tier dari JSON dan katalog game gabungan JSON/SQLite."""
+        if self.knowledge_base is not None:
+            data = self.knowledge_base
+        else:
+            if not os.path.exists(self.json_path):
+                raise FileNotFoundError(f"Knowledge base tidak ditemukan di: {self.json_path}")
 
-        with open(self.json_path, "r", encoding="utf-8") as f:
-            data = json.load(f)
+            with open(self.json_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
 
         raw_gpu = data.get("gpu_tiers", {})
         raw_cpu = data.get("cpu_tiers", {})
-        self.games = data.get("games", [])
+        self.games = load_all_games(self.db_path, data)
 
         # Normalisasi dan perluas dictionary GPU
         self.gpu_tiers = {}
@@ -202,7 +289,7 @@ class ChatbotEngine:
 
     def extract_game(self, text: str) -> Optional[Dict[str, Any]]:
         """
-        Cocokkan teks dengan nama_game dan aliases pada games di JSON.
+        Cocokkan teks dengan nama_game dan aliases dari katalog gabungan.
         Menggunakan regex dan RapidFuzz (threshold >= 78) agar toleran typo.
         """
         text_lower = text.lower()

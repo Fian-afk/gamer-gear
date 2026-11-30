@@ -52,6 +52,7 @@ _gpu_tier_names = None
 _game_lookup = None
 _game_phrases = None
 CACHED_LAPTOPS = None
+CACHED_GAMES = None
 _prediction_resources_initialized = False
 _game_check_cache_initialized = False
 
@@ -86,7 +87,11 @@ def get_chatbot_engine() -> ChatbotEngine:
     """Memuat instance ChatbotEngine dari app/services/chatbot_engine.py."""
     global _cached_chatbot_engine
     if _cached_chatbot_engine is None:
-        _cached_chatbot_engine = ChatbotEngine(db_path=DB_PATH, json_path=GAME_REQ_PATH)
+        _cached_chatbot_engine = ChatbotEngine(
+            db_path=DB_PATH,
+            json_path=GAME_REQ_PATH,
+            knowledge_base=get_game_requirements_data(),
+        )
     return _cached_chatbot_engine
 
 
@@ -99,6 +104,14 @@ def get_game_requirements_data() -> Dict[str, Any]:
         with open(GAME_REQ_PATH, "r", encoding="utf-8") as f:
             _cached_game_data = json.load(f)
     return _cached_game_data
+
+
+def load_all_games() -> List[Dict[str, Any]]:
+    """Ambil katalog game gabungan SQLite dan JSON dari cache chatbot startup."""
+    global CACHED_GAMES
+    if CACHED_GAMES is None:
+        CACHED_GAMES = get_chatbot_engine().games
+    return CACHED_GAMES
 
 
 def predict_single_row(model: Any, model_features: Dict[str, float]) -> float:
@@ -208,7 +221,6 @@ def _build_component_tier_lookups(data: Dict[str, Any]) -> None:
     _gpu_tier_lookup = {str(name).casefold().strip(): tier for name, tier in gpu_tiers.items()}
     _cpu_tier_names = sorted(_cpu_tier_lookup, key=len, reverse=True)
     _gpu_tier_names = sorted(_gpu_tier_lookup, key=len, reverse=True)
-    _build_game_lookup(data)
 
 
 def initialize_prediction_resources() -> None:
@@ -368,10 +380,10 @@ def get_gpu_tier(text: str, fallback_tier: Optional[float] = None) -> int:
     return map_component_to_tier(text, "gpu", fallback_tier)
 
 
-def _build_game_lookup(data: Dict[str, Any]) -> None:
+def _build_game_lookup(games: List[Dict[str, Any]]) -> None:
     global _game_lookup, _game_phrases
     game_lookup = {}
-    for game in data.get("games", []):
+    for game in games:
         name = str(game.get("nama_game") or "").strip().casefold()
         if name:
             game_lookup[name] = game
@@ -392,7 +404,7 @@ def find_game(game_name: str) -> Optional[Dict[str, Any]]:
         return None
 
     if _game_lookup is None or _game_phrases is None:
-        _build_game_lookup(get_game_requirements_data())
+        _build_game_lookup(load_all_games())
 
     query_clean = str(game_name).strip().casefold()
     exact_match = _game_lookup.get(query_clean)
@@ -419,11 +431,12 @@ find_game_data = find_game
 
 def initialize_game_check_cache() -> None:
     """Cache spesifikasi laptop dan tier CPU/GPU saat aplikasi mulai."""
-    global CACHED_LAPTOPS, _game_check_cache_initialized
+    global CACHED_LAPTOPS, CACHED_GAMES, _game_check_cache_initialized
     if _game_check_cache_initialized:
         return
 
-    get_chatbot_engine()
+    CACHED_GAMES = get_chatbot_engine().games
+    _build_game_lookup(CACHED_GAMES)
     connection = get_db_connection()
     try:
         rows = connection.execute("""
@@ -463,21 +476,25 @@ def index():
 
 
 # =============================================================================
-# 3. GET /api/options: Mengembalikan Daftar Opsi Dropdown/Datalist
+# 3. GET /api/options: Mengembalikan Daftar Opsi Dropdown Searchable
 # =============================================================================
 
 @main_bp.route("/api/options", methods=["GET"])
 def get_options():
     """
     Mengembalikan JSON berisi:
-    - daftar nama game dari game_requirements.json
+    - daftar nama game dari SQLite dan game_requirements.json
     - daftar kunci cpu_tiers dari game_requirements.json
     - daftar kunci gpu_tiers dari game_requirements.json
     - daftar unik merek dari tabel laptops di gamergear.db
     """
     try:
         data = get_game_requirements_data()
-        games_list = sorted([g.get("nama_game") for g in data.get("games", []) if g.get("nama_game")])
+        games_list = [
+            game["nama_game"]
+            for game in load_all_games()
+            if game.get("nama_game")
+        ]
         cpu_keys = sorted(list(data.get("cpu_tiers", {}).keys()))
         gpu_keys = sorted(list(data.get("gpu_tiers", {}).keys()))
 
@@ -494,6 +511,7 @@ def get_options():
         return jsonify({
             "success": True,
             "games": games_list,
+            "total_games": len(games_list),
             "cpu_tiers": cpu_keys,
             "gpu_tiers": gpu_keys,
             "merek": merek_list
@@ -651,6 +669,11 @@ def check_game_compatibility():
                 "kategori": game_data.get("kategori", "Gaming"),
                 "storage_gb": game_data.get("storage_gb", 50),
                 "requirements": {
+                    "min_cpu": game_data.get("min_cpu"),
+                    "min_gpu": game_data.get("min_gpu"),
+                    "rec_cpu": game_data.get("rec_cpu"),
+                    "rec_gpu": game_data.get("rec_gpu"),
+                    "storage_gb": game_data.get("storage_gb", 50),
                     "min_cpu_tier": min_cpu,
                     "min_gpu_tier": min_gpu,
                     "min_ram_gb": min_ram,

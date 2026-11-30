@@ -15,6 +15,7 @@ const GamerGearState = {
     catalogTotalPages: 0,
     options: {
         games: [],
+        total_games: 0,
         cpu_tiers: [],
         gpu_tiers: [],
         merek: []
@@ -177,10 +178,16 @@ async function loadFilterOptions() {
         if (data.success) {
             GamerGearState.options = data;
 
-            // Inisialisasi Searchable R-Dropdown Combobox untuk Game, CPU, dan GPU
+            // Inisialisasi searchable combobox untuk katalog game dan komponen.
             const gameInput = document.getElementById("check-game-name");
             if (gameInput && data.games) {
                 initSearchableDropdown(gameInput, data.games);
+                const totalGames = Number(data.total_games) || data.games.length;
+                gameInput.placeholder = `Ketik nama game dari ${totalGames} judul (misal: Elden Ring, GTA V, Rust)...`;
+                const gameCountLabel = document.getElementById("game-catalog-count");
+                if (gameCountLabel) {
+                    gameCountLabel.textContent = `Cari dari ${totalGames} game atau ketik namanya`;
+                }
             }
 
             const cpuInput = document.getElementById("check-cpu-name");

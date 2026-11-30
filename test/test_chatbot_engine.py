@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 import pytest
 import sqlite3
-from app.services.chatbot_engine import ChatbotEngine, format_rupiah
+from app.services.chatbot_engine import ChatbotEngine, format_rupiah, load_all_games
 
 
 @pytest.fixture(scope="module")
@@ -56,6 +56,62 @@ def test_extract_game(engine):
     g3 = engine.extract_game("kuat ga buat maen valoren?")
     assert g3 is not None
     assert g3["nama_game"] == "Valorant"
+
+    sql_game = engine.extract_game("bisa main Grand Theft Auto VI?")
+    assert sql_game is not None
+    assert sql_game["nama_game"] == "Grand Theft Auto VI"
+
+
+def test_load_all_games_merges_sqlite_and_json(tmp_path):
+    database_path = tmp_path / "games.db"
+    with sqlite3.connect(database_path) as connection:
+        connection.execute("""
+            CREATE TABLE game_requirements (
+                nama_game TEXT,
+                min_cpu TEXT,
+                min_gpu TEXT,
+                min_ram_gb INTEGER,
+                rec_cpu TEXT,
+                rec_gpu TEXT,
+                rec_ram_gb INTEGER,
+                storage_gb INTEGER,
+                min_cpu_tier INTEGER,
+                min_gpu_tier INTEGER,
+                rec_cpu_tier INTEGER,
+                rec_gpu_tier INTEGER
+            )
+        """)
+        connection.executemany("""
+            INSERT INTO game_requirements (
+                nama_game, min_cpu, min_ram_gb, min_cpu_tier
+            ) VALUES (?, ?, ?, ?)
+        """, [
+            (" Existing Game ", "SQLite CPU requirement", 12, 4),
+            ("SQLite Only", None, None, None),
+        ])
+
+    games = load_all_games(str(database_path), {
+        "games": [
+            {
+                "nama_game": "Existing Game",
+                "aliases": ["existing"],
+                "min_cpu_tier": 2,
+                "min_gpu_tier": 2,
+                "min_ram_gb": 8,
+            },
+            {"nama_game": "JSON Only", "aliases": ["json-only"]},
+        ]
+    })
+    by_name = {game["nama_game"]: game for game in games}
+
+    assert len(games) == 3
+    assert by_name["Existing Game"]["aliases"] == ["existing"]
+    assert by_name["Existing Game"]["min_cpu"] == "SQLite CPU requirement"
+    assert by_name["Existing Game"]["min_cpu_tier"] == 4
+    assert by_name["SQLite Only"]["min_cpu_tier"] == 3
+    assert by_name["SQLite Only"]["min_gpu_tier"] == 3
+    assert by_name["SQLite Only"]["min_ram_gb"] == 8
+    assert by_name["JSON Only"]["aliases"] == ["json-only"]
 
 
 def test_extract_gpu(engine):
