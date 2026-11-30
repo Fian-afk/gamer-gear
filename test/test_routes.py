@@ -248,8 +248,17 @@ def test_recommend_laptops_invalid_budget(client):
 def test_extract_series_keywords():
     assert routes.extract_series_keywords("Lenovo LOQ 15IRX9", "Lenovo") == ["loq"]
     assert routes.extract_series_keywords("ASUS ROG Strix G16", "ASUS") == ["rog", "strix", "zephyrus"]
-    assert routes.extract_series_keywords("Lenovo IdeaPad Gaming 3", "Lenovo") == ["ideapad gaming", "ideapad"]
-    assert routes.extract_series_keywords("Razer Launches Blade 18", "Razer") == ["blade"]
+    assert routes.extract_series_keywords("ASUS TUF A15", "ASUS") == ["tuf"]
+    assert routes.extract_series_keywords("Lenovo V14", "Lenovo") == []
+    assert routes.extract_series_keywords("Lenovo IdeaPad Gaming 3", "Lenovo") == []
+    assert routes.extract_series_keywords("Razer Blade 18", "Razer") == []
+    assert routes.contains_series_keyword("Review ROG G16", "rog") is True
+    assert routes.contains_series_keyword("program ini progress", "rog") is False
+    rog_keywords = routes.extract_series_keywords("ASUS ROG Strix G16", "ASUS")
+    assert not any(
+        routes.contains_series_keyword("ASUS TUF A15", keyword)
+        for keyword in rog_keywords
+    )
 
 
 def test_get_sentiment_product_matches_series_reviews(client):
@@ -310,6 +319,65 @@ def test_get_sentiment_product_uses_global_fallback_when_series_has_no_reviews(
     assert data["top_isu"][0]["aspek"] == "baterai"
     assert data["contoh_keluhan"] == []
     assert "ulasan pasar global" in data["rangkuman_isu"]
+
+
+def test_get_sentiment_product_filters_substrings_and_comparison_quotes(
+    client, tmp_path, monkeypatch
+):
+    db_path = tmp_path / "sentiment-series-match.db"
+    conn = sqlite3.connect(db_path)
+    conn.executescript("""
+        CREATE TABLE laptops (id INTEGER PRIMARY KEY, nama TEXT, merek TEXT);
+        CREATE TABLE reviews (
+            id INTEGER PRIMARY KEY, produk_id INTEGER, teks_asli TEXT,
+            teks_bersih TEXT, sumber TEXT
+        );
+        CREATE TABLE sentiment_results (
+            review_id INTEGER, aspek TEXT, label_sentimen TEXT, skor REAL
+        );
+        CREATE TABLE complaint_clusters (
+            cluster_no INTEGER, label TEXT, jumlah_ulasan INTEGER
+        );
+        INSERT INTO laptops VALUES (1, 'Lenovo LOQ 15IRX9', 'Lenovo');
+        INSERT INTO reviews VALUES
+            (1, NULL, 'Program ini mengalami progress, tetapi membahas laptop lain.',
+             'program progress membahas laptop lain', 'YouTube'),
+            (2, NULL, 'Lenovo V14 ini tidak cocok dan membuat pengguna kecewa.',
+             'lenovo v14 tidak cocok membuat pengguna kecewa', 'YouTube'),
+            (3, NULL, 'LOQ baterainya boros dan kipasnya berisik saat dipakai lama.',
+             'loq baterai boros kipas berisik dipakai lama', 'YouTube'),
+            (4, NULL, 'Pongo, TUF, Nitro atau LOQ? Bingung memilih untuk kuliah.',
+             'pongo tuf nitro loq bingung memilih kuliah', 'YouTube'),
+            (5, NULL, 'Ada yang tahu LOQ ini bagus atau tidak untuk dibeli?',
+             'loq bagus dibeli', 'YouTube'),
+            (6, NULL, 'LOQ cepat panas dan kipas berisik ketika menjalankan game.',
+             'loq panas kipas berisik menjalankan game', 'YouTube');
+        INSERT INTO sentiment_results VALUES
+            (1, 'umum', 'negatif', 0.1),
+            (2, 'umum', 'negatif', 0.1),
+            (3, 'baterai', 'negatif', 0.1),
+            (3, 'suhu', 'negatif', 0.1),
+            (4, 'umum', 'negatif', 0.1),
+            (5, 'umum', 'negatif', 0.1),
+            (6, 'baterai', 'negatif', 0.1);
+    """)
+    conn.close()
+    monkeypatch.setattr(routes, "DB_PATH", str(db_path))
+
+    response = client.get("/api/sentiment/1")
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["is_global_fallback"] is False
+    assert data["total_ulasan"] == 4
+    assert data["top_isu"][0]["aspek"] == "baterai"
+    assert len(data["contoh_keluhan"]) == 2
+    assert all(
+        routes.contains_series_keyword(quote["teks_asli"], "loq")
+        for quote in data["contoh_keluhan"]
+    )
+    assert all("program" not in keyword for keyword in data["kata_kunci_keluhan"])
+    assert set(data["kata_kunci_keluhan"]).intersection({"baterai", "boros", "kipas", "berisik", "panas"})
 
 
 def test_get_sentiment_overview(client):

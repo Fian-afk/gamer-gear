@@ -10,7 +10,7 @@ import re
 import json
 import sqlite3
 from collections import Counter, defaultdict
-from typing import Optional, Dict, Any, List, Tuple
+from typing import Optional, Dict, Any, List, Tuple, Set
 
 import joblib
 import pandas as pd
@@ -784,54 +784,117 @@ def aggregate_sentiment_rows(stats_rows: List[sqlite3.Row]) -> Dict[str, Any]:
     }
 
 
+SERIES_FAMILY_BY_KEYWORD = {
+    "loq": "loq",
+    "legion": "legion",
+    "rog": "rog",
+    "strix": "rog",
+    "zephyrus": "rog",
+    "tuf": "tuf",
+    "nitro": "nitro",
+    "predator": "predator",
+    "helios": "predator",
+    "aspire": "aspire",
+    "victus": "victus",
+    "omen": "omen",
+    "katana": "katana",
+    "cyborg": "cyborg",
+    "thin": "thin",
+    "bravo": "bravo",
+    "gf63": "gf63",
+    "pongo": "pongo",
+}
+
+SERIES_KEYWORD_STOPWORDS = {
+    word for keyword in SERIES_FAMILY_BY_KEYWORD for word in keyword.split()
+}
+BRAND_STOPWORDS = {
+    "asus", "lenovo", "acer", "hp", "msi", "axioo", "razer", "dell",
+    "alienware", "gigabyte", "infinix", "tecno", "avita", "chuwi", "huawei",
+    "honor", "samsung", "microsoft", "apple", "xiaomi", "hasee", "advan",
+}
+COMPLAINT_STOPWORDS = {
+    "tidak", "bisa", "ada", "yang", "buat", "beli", "kalau", "kalo", "sama",
+    "sudah", "udah", "masih", "tapi", "cuma", "cuman", "aja", "bang", "min",
+    "mau", "punya", "pakai", "pake", "lebih", "baik", "banget", "untuk", "dari",
+    "dengan", "juga", "atau", "ini", "itu", "saya", "aku", "nya", "di", "ke",
+    "yg", "ga", "gak", "gk", "ngga", "nggak", "gaming", "laptop", "program",
+    "dan", "kami", "kita", "jadi", "karena", "sangat", "kurang", "belum",
+    "enggak", "dong", "deh", "ya", "nih", "the", "of", "pas", "sih", "bagus",
+    "komentar", "ulasan",
+}
+PRIORITY_COMPLAINT_KEYWORDS = {
+    "panas", "overheat", "kipas", "berisik", "baterai", "batere", "batre",
+    "boros", "layar", "bleeding", "wifi", "driver", "motherboard", "mobo",
+    "matot", "engsel", "lag", "stutter", "mahal", "berat", "charger", "suhu",
+    "keyboard", "speaker",
+}
+COMPLAINT_INDICATORS = {
+    "panas", "overheat", "kipas", "berisik", "boros", "bleeding", "rusak",
+    "mati", "matot", "error", "lag", "stutter", "mahal", "drop", "crash",
+    "masalah", "susah", "sulit", "patah", "hang", "noise", "berhenti", "habis",
+    "flicker", "kedip", "bermasalah", "putus", "disconnect", "lambat", "lemot",
+    "short", "charging", "charge", "tahan",
+}
+GENERAL_QUESTION_RE = re.compile(
+    r"\?|\b(?:apakah|bagaimana|gimana|pilih|mana|mohon pencerahan|"
+    r"rekomendasi|menurut|ada yang|cara)\b",
+    re.IGNORECASE,
+)
+
+
+def contains_series_keyword(text: str, keyword: str) -> bool:
+    """Cocokkan kata/frasal seri utuh, bukan potongan kata."""
+    normalized_text = re.sub(r"\s+", " ", str(text or "").casefold())
+    normalized_keyword = re.sub(r"\s+", " ", str(keyword or "").casefold()).strip()
+    if not normalized_keyword:
+        return False
+    pattern = r"\b" + re.escape(normalized_keyword) + r"\b"
+    return re.search(pattern, normalized_text) is not None
+
+
+def series_families_in_text(text: str) -> Set[str]:
+    return {
+        family for keyword, family in SERIES_FAMILY_BY_KEYWORD.items()
+        if contains_series_keyword(text, keyword)
+    }
+
+
 def extract_series_keywords(nama: str, merek: str) -> List[str]:
-    """Ambil nama seri yang umum disebut pengguna dari nama produk laptop."""
-    normalized_name = str(nama or "").lower()
-    series_rules = [
-        ("ideapad gaming", ["ideapad gaming", "ideapad"]),
-        ("loq", ["loq"]),
-        ("legion", ["legion"]),
-        ("tuf", ["tuf"]),
-        ("rog", ["rog", "strix", "zephyrus"]),
-        ("strix", ["rog", "strix", "zephyrus"]),
-        ("zephyrus", ["rog", "strix", "zephyrus"]),
-        ("nitro", ["nitro"]),
-        ("predator", ["predator", "helios"]),
-        ("helios", ["predator", "helios"]),
-        ("neo", ["predator", "helios"]),
-        ("aspire", ["aspire"]),
-        ("victus", ["victus"]),
-        ("omen", ["omen"]),
-        ("katana", ["katana"]),
-        ("cyborg", ["cyborg"]),
-        ("thin", ["thin"]),
-        ("bravo", ["bravo"]),
-        ("gf63", ["gf63"]),
-        ("blade", ["blade"]),
-        ("pongo", ["pongo"]),
+    """Petakan nama produk hanya ke kata kunci seri spesifik yang didukung."""
+    normalized_name = re.sub(r"\s+", " ", str(nama or "").casefold())
+
+    specific_groups = [
+        (("loq",), ["loq"]),
+        (("legion",), ["legion"]),
+        (("rog", "strix", "zephyrus"), ["rog", "strix", "zephyrus"]),
+        (("tuf",), ["tuf"]),
+        (("nitro",), ["nitro"]),
+        (("predator", "helios"), ["predator", "helios"]),
+        (("aspire",), ["aspire"]),
+        (("victus",), ["victus"]),
+        (("omen",), ["omen"]),
+        (("pongo",), ["pongo"]),
     ]
-    for trigger, keywords in series_rules:
-        if re.search(r"(?<!\w)" + re.escape(trigger) + r"(?!\w)", normalized_name):
+    for triggers, keywords in specific_groups:
+        if any(contains_series_keyword(normalized_name, trigger) for trigger in triggers):
             return keywords
 
-    ignored_words = {
-        "laptop", "gaming", "notebook", "with", "and", "launch", "launches",
-    }
-    name_words = [
-        word for word in re.findall(r"[a-z0-9]+", normalized_name)
-        if word not in ignored_words and not word.isdigit()
+    msi_series = ("katana", "cyborg", "thin", "bravo", "gf63")
+    matched_msi_series = [
+        keyword for keyword in msi_series
+        if contains_series_keyword(normalized_name, keyword)
     ]
-    brand_word_list = re.findall(r"[a-z0-9]+", str(merek or "").lower())
-    brand_words = set(brand_word_list)
-    relevant_words = [word for word in name_words if word not in brand_words]
-    if relevant_words:
-        return relevant_words[:2]
-    return list(dict.fromkeys(name_words[:2] or brand_word_list[:2]))
+    return matched_msi_series
 
 
 def build_complaint_summary(review_rows: List[sqlite3.Row], laptop_info: Dict[str, Any],
                             matched_series: Optional[str],
-                            is_global_fallback: bool = False) -> Dict[str, Any]:
+                            is_global_fallback: bool,
+                            series_keywords: List[str],
+                            direct_review_ids: Set[int],
+                            brand_stopwords: Set[str],
+                            all_series_stopwords: Set[str]) -> Dict[str, Any]:
     """Bangun ringkasan isu dari hasil sentimen yang sudah tersedia."""
     reviews = {}
     aspect_reviews = defaultdict(set)
@@ -868,19 +931,15 @@ def build_complaint_summary(review_rows: List[sqlite3.Row], laptop_info: Dict[st
             if total_negative_aspect_reviews else 0,
         })
 
-    stopwords = {
-        "dan", "yang", "di", "ke", "dari", "untuk", "ini", "itu", "saya", "aku",
-        "kami", "kita", "nya", "dengan", "pada", "ada", "jadi", "karena", "sangat",
-        "lebih", "kurang", "tidak", "tapi", "tetapi", "atau", "juga", "sudah",
-        "belum", "bisa", "buat", "kalau", "kalo", "pas", "aja", "sih", "nya",
-        "yg", "ga", "gak", "enggak", "dong", "deh", "ya", "nih", "the", "of",
-        "laptop", "gaming", "bagus", "banget",
-    }
     excluded_names = set(re.findall(r"[a-z0-9]+", str(laptop_info.get("merek") or "").lower()))
     excluded_names.update(re.findall(r"[a-z0-9]+", str(laptop_info.get("nama") or "").lower()))
     if matched_series:
         excluded_names.update(re.findall(r"[a-z0-9]+", matched_series.lower()))
-    excluded_names.update(stopwords)
+    excluded_names.update(BRAND_STOPWORDS)
+    excluded_names.update(brand_stopwords)
+    excluded_names.update(SERIES_KEYWORD_STOPWORDS)
+    excluded_names.update(all_series_stopwords)
+    excluded_names.update(COMPLAINT_STOPWORDS)
 
     negative_reviews = {
         review_id: review for review_id, review in reviews.items()
@@ -893,17 +952,55 @@ def build_complaint_summary(review_rows: List[sqlite3.Row], laptop_info: Dict[st
             word for word in words if len(word) > 2 and word not in excluded_names
         )
     complaint_keywords = [
-        word for word, _ in keyword_counts.most_common(5)
+        word for word, _ in sorted(
+            keyword_counts.items(),
+            key=lambda item: (
+                item[0] not in PRIORITY_COMPLAINT_KEYWORDS,
+                -item[1],
+                item[0],
+            ),
+        )[:5]
     ]
 
     examples = []
     seen_quotes = set()
-    informative_reviews = sorted(
-        negative_reviews.values(), key=lambda item: len(item["teks_asli"]), reverse=True
-    )
+    target_families = {
+        SERIES_FAMILY_BY_KEYWORD[keyword]
+        for keyword in series_keywords
+        if keyword in SERIES_FAMILY_BY_KEYWORD
+    }
+    informative_reviews = []
+    for review_id, review in negative_reviews.items():
+        quote = " ".join(review["teks_asli"].split())
+        quote_series_keywords = [
+            keyword for keyword in series_keywords
+            if contains_series_keyword(quote, keyword)
+        ]
+        is_direct_review = review_id in direct_review_ids
+        if not is_direct_review and not quote_series_keywords:
+            continue
+
+        mentioned_families = series_families_in_text(quote)
+        other_families = mentioned_families - target_families
+        if len(other_families) > 1:
+            continue
+        if GENERAL_QUESTION_RE.search(quote) and not any(
+            contains_series_keyword(quote, indicator)
+            for indicator in COMPLAINT_INDICATORS
+        ):
+            continue
+        informative_reviews.append((
+            not bool(quote_series_keywords),
+            len(other_families),
+            -len(quote),
+            review_id,
+            review,
+            quote,
+        ))
+
+    informative_reviews.sort(key=lambda item: item[:4])
     if not is_global_fallback:
-        for review in informative_reviews:
-            quote = " ".join(review["teks_asli"].split())
+        for _, _, _, _, review, quote in informative_reviews:
             normalized_quote = quote.casefold()
             if len(quote) <= 25 or normalized_quote in seen_quotes:
                 continue
@@ -1011,46 +1108,63 @@ def get_sentiment_product(produk_id: int):
             }
 
             series_keywords = extract_series_keywords(laptop_info["nama"], laptop_info["merek"])
-            match_conditions = ["r.produk_id = ?"]
-            query_params = [produk_id]
-            for keyword in series_keywords:
-                match_conditions.extend([
-                    "LOWER(COALESCE(r.teks_asli, '')) LIKE ?",
-                    "LOWER(COALESCE(r.teks_bersih, '')) LIKE ?",
-                ])
-                keyword_pattern = f"%{keyword.lower()}%"
-                query_params.extend([keyword_pattern, keyword_pattern])
-
             cursor.execute("""
-                SELECT r.id AS review_id, r.teks_asli, r.teks_bersih, r.sumber,
+                SELECT r.id AS review_id, r.produk_id, r.teks_asli, r.teks_bersih, r.sumber,
                        s.aspek, s.label_sentimen, s.skor
                 FROM sentiment_results s
                 JOIN reviews r ON s.review_id = r.id
-                WHERE """ + " OR ".join(match_conditions), query_params)
-            matched_rows = cursor.fetchall()
+            """)
+            candidate_rows = cursor.fetchall()
 
-            is_global_fallback = not matched_rows
-            if is_global_fallback:
-                cursor.execute("""
-                    SELECT r.id AS review_id, r.teks_asli, r.teks_bersih, r.sumber,
-                           s.aspek, s.label_sentimen, s.skor
-                    FROM sentiment_results s
-                    JOIN reviews r ON s.review_id = r.id
-                """)
-                review_rows = cursor.fetchall()
-                matched_series = None
-            else:
-                review_rows = matched_rows
-                matched_series = next(
-                    (
+            direct_review_ids = {
+                row["review_id"] for row in candidate_rows
+                if row["produk_id"] == produk_id
+            }
+            series_matches_by_review = {}
+            for row in candidate_rows:
+                review_id = row["review_id"]
+                if review_id not in series_matches_by_review:
+                    series_matches_by_review[review_id] = {
                         keyword for keyword in series_keywords
-                        if any(
-                            keyword.lower() in f"{row['teks_asli'] or ''} {row['teks_bersih'] or ''}".lower()
-                            for row in matched_rows
-                        )
-                    ),
-                    series_keywords[0] if series_keywords else None,
+                        if contains_series_keyword(row["teks_asli"], keyword)
+                        or contains_series_keyword(row["teks_bersih"], keyword)
+                    }
+
+            series_review_ids = {
+                review_id for review_id, matches in series_matches_by_review.items()
+                if matches
+            }
+            specific_review_ids = direct_review_ids | series_review_ids
+            is_global_fallback = not specific_review_ids
+            review_rows = (
+                candidate_rows if is_global_fallback
+                else [
+                    row for row in candidate_rows
+                    if row["review_id"] in specific_review_ids
+                ]
+            )
+            matched_series = next(
+                (
+                    keyword for keyword in series_keywords
+                    if any(keyword in matches for matches in series_matches_by_review.values())
+                ),
+                series_keywords[0] if specific_review_ids and series_keywords else None,
+            )
+
+            cursor.execute("SELECT nama, merek FROM laptops")
+            catalog_laptops = cursor.fetchall()
+            brand_stopwords = set(BRAND_STOPWORDS)
+            all_series_stopwords = set(SERIES_KEYWORD_STOPWORDS)
+            for catalog_laptop in catalog_laptops:
+                brand_stopwords.update(
+                    re.findall(r"[a-z0-9]+", str(catalog_laptop["merek"] or "").casefold())
                 )
+                all_series_stopwords.update(
+                    re.findall(r"[a-z]+", str(catalog_laptop["nama"] or "").casefold())
+                )
+                all_series_stopwords.update(extract_series_keywords(
+                    catalog_laptop["nama"], catalog_laptop["merek"]
+                ))
 
             cursor.execute("""
                 SELECT label, jumlah_ulasan
@@ -1075,7 +1189,14 @@ def get_sentiment_product(produk_id: int):
         ]
         result = aggregate_sentiment_rows(stats_rows)
         complaints = build_complaint_summary(
-            review_rows, laptop_info, matched_series, is_global_fallback
+            review_rows,
+            laptop_info,
+            matched_series,
+            is_global_fallback,
+            series_keywords,
+            direct_review_ids,
+            brand_stopwords,
+            all_series_stopwords,
         )
         result["total_ulasan"] = complaints["total_ulasan"]
         issue_label_map = {
