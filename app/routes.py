@@ -586,7 +586,8 @@ def recommend_laptops():
     - min_ram: minimal RAM GB (cth: 16)
     - search: pencarian nama, cpu, gpu
     - sort: skor_tertinggi (default), termurah, termahal
-    - limit: batas jumlah data (default 10)
+    - page: nomor halaman (default 1)
+    - limit: jumlah data per halaman (maksimal 12)
     """
     try:
         budget_raw = request.args.get("budget")
@@ -610,8 +611,10 @@ def recommend_laptops():
 
         search = request.args.get("search")
         sort_by = request.args.get("sort", "skor_tertinggi").lower()
-        limit = request.args.get("limit", default=10, type=int)
-        limit = max(1, min(limit, 50))
+        limit = request.args.get("limit", default=12, type=int)
+        limit = max(1, min(limit, 12))
+        page = request.args.get("page", default=1, type=int)
+        page = max(1, page)
 
         # Bangun query dinamis
         query_conditions = ["1=1"]
@@ -638,12 +641,16 @@ def recommend_laptops():
 
         # Pengurutan
         if sort_by == "termurah":
-            order_clause = "harga_listing ASC"
+            order_clause = "harga_listing ASC, id ASC"
         elif sort_by == "termahal":
-            order_clause = "harga_listing DESC"
+            order_clause = "harga_listing DESC, id ASC"
         else:  # skor_tertinggi (default)
-            order_clause = "(COALESCE(skor_value, 0) + COALESCE(tier_performa, 0)) DESC, harga_listing ASC"
+            order_clause = (
+                "(COALESCE(skor_value, 0) + COALESCE(tier_performa, 0)) DESC, "
+                "harga_listing ASC, id ASC"
+            )
 
+        count_sql = f"SELECT COUNT(*) FROM laptops WHERE {where_clause}"
         sql = f"""
             SELECT id, nama, merek, cpu, gpu, ram_gb, ssd_gb, layar_inci,
                    refresh_rate, harga_listing, harga_prediksi, skor_value, tier_performa,
@@ -652,26 +659,38 @@ def recommend_laptops():
             WHERE {where_clause}
             ORDER BY {order_clause}
             LIMIT ?
+            OFFSET ?
         """
-        query_params.append(limit)
 
         with get_db_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute(sql, query_params)
-            rows = cursor.fetchall()
+            cursor.execute(count_sql, query_params)
+            total = cursor.fetchone()[0]
+            is_alternative = total == 0 and budget is not None
 
-            is_alternative = False
-            # Jika menggunakan budget dan tidak ada hasil, berikan 3 laptop termurah sebagai alternatif
-            if not rows and budget is not None:
-                is_alternative = True
+            if is_alternative:
+                # Jika budget tidak mendapatkan hasil, tampilkan hingga 3 laptop termurah.
+                cursor.execute("""
+                    SELECT COUNT(*) FROM laptops
+                """)
+                total = min(3, cursor.fetchone()[0])
+
+            total_pages = (total + limit - 1) // limit
+            page = min(page, max(total_pages, 1))
+            offset = (page - 1) * limit
+
+            if is_alternative:
                 cursor.execute("""
                     SELECT id, nama, merek, cpu, gpu, ram_gb, ssd_gb, layar_inci,
                            refresh_rate, harga_listing, harga_prediksi, skor_value, tier_performa,
                            (COALESCE(skor_value, 0) + COALESCE(tier_performa, 0)) AS skor_gabungan
                     FROM laptops
                     ORDER BY harga_listing ASC
-                    LIMIT 3
-                """)
+                    LIMIT ? OFFSET ?
+                """, (min(3, limit), offset))
+                rows = cursor.fetchall()
+            else:
+                cursor.execute(sql, [*query_params, limit, offset])
                 rows = cursor.fetchall()
 
         laptops_data = []
@@ -696,9 +715,10 @@ def recommend_laptops():
             })
 
         message = (
-            f"Ditemukan {len(laptops_data)} rekomendasi laptop."
+            f"Ditemukan {total} laptop."
             if not is_alternative
-            else f"Tidak ada laptop yang sesuai dengan budget {format_rupiah(budget)}. Menampilkan 3 laptop termurah sebagai alternatif."
+            else f"Tidak ada laptop yang sesuai dengan budget {format_rupiah(budget)}. "
+                 f"Menampilkan {total} laptop termurah sebagai alternatif."
         )
 
         return jsonify({
@@ -707,7 +727,10 @@ def recommend_laptops():
             "budget_formatted": format_rupiah(budget) if budget else None,
             "is_alternative": is_alternative,
             "message": message,
-            "total": len(laptops_data),
+            "total": total,
+            "page": page,
+            "per_page": limit,
+            "total_pages": total_pages,
             "data": laptops_data
         }), 200
 
@@ -784,16 +807,19 @@ def extract_series_keywords(nama: str, merek: str) -> List[str]:
         ("thin", ["thin"]),
         ("bravo", ["bravo"]),
         ("gf63", ["gf63"]),
+        ("blade", ["blade"]),
         ("pongo", ["pongo"]),
     ]
     for trigger, keywords in series_rules:
         if re.search(r"(?<!\w)" + re.escape(trigger) + r"(?!\w)", normalized_name):
             return keywords
 
-    ignored_words = {"laptop", "gaming", "notebook", "with", "and"}
+    ignored_words = {
+        "laptop", "gaming", "notebook", "with", "and", "launch", "launches",
+    }
     name_words = [
         word for word in re.findall(r"[a-z0-9]+", normalized_name)
-        if word not in ignored_words
+        if word not in ignored_words and not word.isdigit()
     ]
     brand_word_list = re.findall(r"[a-z0-9]+", str(merek or "").lower())
     brand_words = set(brand_word_list)
@@ -804,7 +830,8 @@ def extract_series_keywords(nama: str, merek: str) -> List[str]:
 
 
 def build_complaint_summary(review_rows: List[sqlite3.Row], laptop_info: Dict[str, Any],
-                            matched_series: Optional[str]) -> Dict[str, Any]:
+                            matched_series: Optional[str],
+                            is_global_fallback: bool = False) -> Dict[str, Any]:
     """Bangun ringkasan isu dari hasil sentimen yang sudah tersedia."""
     reviews = {}
     aspect_reviews = defaultdict(set)
@@ -874,17 +901,22 @@ def build_complaint_summary(review_rows: List[sqlite3.Row], laptop_info: Dict[st
     informative_reviews = sorted(
         negative_reviews.values(), key=lambda item: len(item["teks_asli"]), reverse=True
     )
-    for review in informative_reviews:
-        quote = " ".join(review["teks_asli"].split())
-        normalized_quote = quote.casefold()
-        if len(quote) <= 25 or normalized_quote in seen_quotes:
-            continue
-        seen_quotes.add(normalized_quote)
-        examples.append({"teks_asli": quote, "sumber": review["sumber"]})
-        if len(examples) == 3:
-            break
+    if not is_global_fallback:
+        for review in informative_reviews:
+            quote = " ".join(review["teks_asli"].split())
+            normalized_quote = quote.casefold()
+            if len(quote) <= 25 or normalized_quote in seen_quotes:
+                continue
+            seen_quotes.add(normalized_quote)
+            examples.append({"teks_asli": quote, "sumber": review["sumber"]})
+            if len(examples) == 3:
+                break
 
     total_reviews = len(reviews)
+    review_scope = (
+        "ulasan pasar global" if is_global_fallback
+        else f"ulasan seri {matched_series or laptop_info.get('nama')}"
+    )
     if top_issues:
         issue_descriptions = [
             f"{'keluhan umum' if issue['aspek'].lower() == 'umum' else issue['aspek']} "
@@ -894,13 +926,13 @@ def build_complaint_summary(review_rows: List[sqlite3.Row], laptop_info: Dict[st
         issue_text = " dan ".join(issue_descriptions)
         keyword_text = ", ".join(complaint_keywords)
         summary = (
-            f"Dari {total_reviews} ulasan seri {matched_series or laptop_info.get('nama')}, "
+            f"Dari {total_reviews} {review_scope}, "
             f"keluhan terbanyak berfokus pada aspek {issue_text}"
             f"{', dengan sorotan utama terkait ' + keyword_text if keyword_text else ''}."
         )
     else:
         summary = (
-            f"Dari {total_reviews} ulasan seri {matched_series or laptop_info.get('nama')}, "
+            f"Dari {total_reviews} {review_scope}, "
             "belum ditemukan pola keluhan negatif yang dominan."
         )
 
@@ -1042,7 +1074,9 @@ def get_sentiment_product(produk_id: int):
             for (aspect, sentiment), values in stats_by_aspect_sentiment.items()
         ]
         result = aggregate_sentiment_rows(stats_rows)
-        complaints = build_complaint_summary(review_rows, laptop_info, matched_series)
+        complaints = build_complaint_summary(
+            review_rows, laptop_info, matched_series, is_global_fallback
+        )
         result["total_ulasan"] = complaints["total_ulasan"]
         issue_label_map = {
             "Isu Mati Total & Mobo": "Laptop mati total",

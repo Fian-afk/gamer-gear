@@ -40,6 +40,9 @@ def test_get_index(client):
     response = client.get("/")
     assert response.status_code == 200
     assert b"GamerGear" in response.data
+    assert b'id="analitik"' not in response.data
+    assert b"Analitik Pasar" not in response.data
+    assert b"Rangkuman Isu" in response.data
 
 
 # =============================================================================
@@ -216,6 +219,22 @@ def test_recommend_laptops_optional_params(client):
         assert item["merek"].lower() == "asus"
 
 
+def test_recommend_laptops_pagination_is_limited_to_12(client):
+    first_page = client.get("/api/recommend?page=1&limit=50").get_json()
+    second_page = client.get("/api/recommend?page=2&limit=50").get_json()
+
+    assert first_page["success"] is True
+    assert first_page["per_page"] == 12
+    assert len(first_page["data"]) == 12
+    assert first_page["total_pages"] == (first_page["total"] + 11) // 12
+    assert first_page["page"] == 1
+    assert second_page["page"] == 2
+    assert len(second_page["data"]) <= 12
+    assert not {
+        laptop["id"] for laptop in first_page["data"]
+    }.intersection(laptop["id"] for laptop in second_page["data"])
+
+
 def test_recommend_laptops_invalid_budget(client):
     # Budget bukan angka
     response = client.get("/api/recommend?budget=-1000")
@@ -230,6 +249,7 @@ def test_extract_series_keywords():
     assert routes.extract_series_keywords("Lenovo LOQ 15IRX9", "Lenovo") == ["loq"]
     assert routes.extract_series_keywords("ASUS ROG Strix G16", "ASUS") == ["rog", "strix", "zephyrus"]
     assert routes.extract_series_keywords("Lenovo IdeaPad Gaming 3", "Lenovo") == ["ideapad gaming", "ideapad"]
+    assert routes.extract_series_keywords("Razer Launches Blade 18", "Razer") == ["blade"]
 
 
 def test_get_sentiment_product_matches_series_reviews(client):
@@ -288,6 +308,8 @@ def test_get_sentiment_product_uses_global_fallback_when_series_has_no_reviews(
     assert data["matched_series"] is None
     assert data["total_ulasan"] == 1
     assert data["top_isu"][0]["aspek"] == "baterai"
+    assert data["contoh_keluhan"] == []
+    assert "ulasan pasar global" in data["rangkuman_isu"]
 
 
 def test_get_sentiment_overview(client):

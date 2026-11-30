@@ -1,7 +1,7 @@
 /**
  * GamerGear - Frontend Interactive Logic (app/static/js/main.js)
- * Mengelola state interaktif, fetch API, render visual Chart.js,
- * wishlist LocalStorage, modal perbandingan, dan widget chatbot AI.
+ * Mengelola state interaktif, fetch API, wishlist LocalStorage,
+ * modal perbandingan, dan widget chatbot AI.
  */
 
 // =============================================================================
@@ -11,17 +11,13 @@
 const GamerGearState = {
     wishlist: [],
     catalogLaptops: [],
+    catalogPage: 1,
+    catalogTotalPages: 0,
     options: {
         games: [],
         cpu_tiers: [],
         gpu_tiers: [],
         merek: []
-    },
-    charts: {
-        scatterChart: null,
-        sentimentChart: null,
-        clusterChart: null,
-        modalAspectChart: null
     }
 };
 
@@ -414,6 +410,7 @@ async function loadCatalog(resetPage = true) {
     const catalogLoading = document.getElementById("catalog-loading");
     const catalogEmpty = document.getElementById("catalog-empty");
     const catalogCount = document.getElementById("catalog-count");
+    if (resetPage) GamerGearState.catalogPage = 1;
 
     const budgetVal = document.getElementById("filter-budget") ? document.getElementById("filter-budget").value.trim() : "";
     const merekVal = document.getElementById("filter-merek") ? document.getElementById("filter-merek").value : "";
@@ -427,7 +424,8 @@ async function loadCatalog(resetPage = true) {
     if (minRamVal) params.append("min_ram", minRamVal);
     if (searchVal) params.append("search", searchVal);
     if (sortVal) params.append("sort", sortVal);
-    params.append("limit", "24");
+    params.append("page", String(GamerGearState.catalogPage));
+    params.append("limit", "12");
 
     if (catalogLoading) catalogLoading.classList.remove("hidden");
     if (catalogGrid) catalogGrid.classList.add("opacity-40");
@@ -437,29 +435,88 @@ async function loadCatalog(resetPage = true) {
         const data = await response.json();
 
         if (response.ok && data.success) {
-            GamerGearState.catalogLaptops = data.data || [];
+            const pageLaptops = data.data || [];
+            const cachedLaptops = new Map(GamerGearState.catalogLaptops.map(laptop => [laptop.id, laptop]));
+            pageLaptops.forEach(laptop => cachedLaptops.set(laptop.id, laptop));
+            GamerGearState.catalogLaptops = Array.from(cachedLaptops.values());
+            GamerGearState.catalogPage = data.page || 1;
+            GamerGearState.catalogTotalPages = data.total_pages || 0;
             if (catalogCount) catalogCount.textContent = `(${data.total || 0})`;
 
             if (data.is_alternative) {
                 showToast(data.message, "info");
             }
 
-            renderCatalogCards(GamerGearState.catalogLaptops);
+            renderCatalogCards(pageLaptops);
+            renderCatalogPagination(GamerGearState.catalogPage, GamerGearState.catalogTotalPages);
+            if (!resetPage && catalogGrid) {
+                catalogGrid.scrollIntoView({ behavior: "smooth", block: "start" });
+            }
 
-            // Perbarui juga data Scatter Chart jika belum dimuat
-            updateScatterChartData(GamerGearState.catalogLaptops);
         } else {
             showToast(data.error || "Gagal memuat katalog laptop.", "error");
             if (catalogGrid) catalogGrid.innerHTML = "";
             if (catalogEmpty) catalogEmpty.classList.remove("hidden");
+            renderCatalogPagination(1, 0);
         }
     } catch (err) {
         console.error("Error load catalog:", err);
         showToast("Terjadi kesalahan jaringan saat memuat katalog.", "error");
+        renderCatalogPagination(1, 0);
     } finally {
         if (catalogLoading) catalogLoading.classList.add("hidden");
         if (catalogGrid) catalogGrid.classList.remove("opacity-40");
     }
+}
+
+function renderCatalogPagination(currentPage, totalPages) {
+    const pagination = document.getElementById("catalog-pagination");
+    if (!pagination) return;
+
+    if (totalPages <= 1) {
+        pagination.classList.add("hidden");
+        pagination.classList.remove("flex");
+        pagination.innerHTML = "";
+        return;
+    }
+
+    const visiblePages = [];
+    for (let page = 1; page <= totalPages; page++) {
+        if (page === 1 || page === totalPages || Math.abs(page - currentPage) <= 1) {
+            if (visiblePages.length && page - visiblePages[visiblePages.length - 1] > 1) {
+                visiblePages.push("ellipsis");
+            }
+            visiblePages.push(page);
+        }
+    }
+
+    const buttonClass = "inline-flex h-9 min-w-9 items-center justify-center rounded-lg border px-3 text-xs font-semibold transition";
+    pagination.classList.remove("hidden");
+    pagination.classList.add("flex");
+    pagination.innerHTML = `
+        <button type="button" class="${buttonClass} border-slate-700 bg-slate-900 text-slate-300 hover:border-cyan-500 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+            onclick="changeCatalogPage(${currentPage - 1})" ${currentPage <= 1 ? "disabled" : ""} aria-label="Halaman sebelumnya">
+            <i class="fa-solid fa-chevron-left"></i>
+        </button>
+        ${visiblePages.map(page => page === "ellipsis"
+            ? '<span class="px-1 text-slate-500" aria-hidden="true">…</span>'
+            : `<button type="button" class="${buttonClass} ${page === currentPage
+                ? "border-cyan-500 bg-cyan-600 text-white"
+                : "border-slate-700 bg-slate-900 text-slate-300 hover:border-cyan-500 hover:text-white"}"
+                onclick="changeCatalogPage(${page})" ${page === currentPage ? 'aria-current="page"' : ""}>${page}</button>`
+        ).join("")}
+        <button type="button" class="${buttonClass} border-slate-700 bg-slate-900 text-slate-300 hover:border-cyan-500 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+            onclick="changeCatalogPage(${currentPage + 1})" ${currentPage >= totalPages ? "disabled" : ""} aria-label="Halaman berikutnya">
+            <i class="fa-solid fa-chevron-right"></i>
+        </button>
+        <span class="ml-2 text-xs text-slate-400">Halaman ${currentPage} dari ${totalPages}</span>
+    `;
+}
+
+function changeCatalogPage(page) {
+    if (page < 1 || page > GamerGearState.catalogTotalPages || page === GamerGearState.catalogPage) return;
+    GamerGearState.catalogPage = page;
+    loadCatalog(false);
 }
 
 function renderCatalogCards(laptops) {
@@ -681,249 +738,7 @@ function renderPredictResult(data) {
 }
 
 // =============================================================================
-// 7. Panel Analitik Pasar & Visualisasi Chart.js
-// =============================================================================
-
-async function initMarketAnalytics() {
-    // 1. Inisialisasi Scatter Chart (Harga vs Tier Performa)
-    initScatterChart();
-
-    // 2. Muat Analisis Sentimen Pasar Global (GET /api/sentiment/overview)
-    loadSentimentOverviewChart();
-
-    // 3. Muat Klaster Keluhan Pengguna (GET /api/clusters)
-    loadClusterChart();
-}
-
-function initScatterChart() {
-    const ctx = document.getElementById("chart-scatter-price-perf");
-    if (!ctx) return;
-
-    if (GamerGearState.charts.scatterChart) {
-        GamerGearState.charts.scatterChart.destroy();
-    }
-
-    GamerGearState.charts.scatterChart = new Chart(ctx, {
-        type: "scatter",
-        data: {
-            datasets: [{
-                label: "Laptop Gaming",
-                data: [],
-                backgroundColor: "rgba(6, 182, 212, 0.7)",
-                borderColor: "#06b6d4",
-                pointRadius: 5,
-                pointHoverRadius: 8,
-                pointHoverBackgroundColor: "#6366f1"
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-                legend: { display: false },
-                tooltip: {
-                    backgroundColor: "rgba(15, 23, 42, 0.95)",
-                    titleColor: "#06b6d4",
-                    bodyColor: "#f8fafc",
-                    borderColor: "#334155",
-                    borderWidth: 1,
-                    padding: 12,
-                    callbacks: {
-                        label: function (context) {
-                            const raw = context.raw;
-                            return [
-                                `Model: ${raw.name || 'Laptop'}`,
-                                `Performa: Tier ${raw.x}`,
-                                `Harga: ${formatRupiah(raw.y)}`
-                            ];
-                        }
-                    }
-                }
-            },
-            scales: {
-                x: {
-                    title: { display: true, text: "Skor Tier Performa (CPU + GPU)", color: "#94a3b8" },
-                    grid: { color: "rgba(51, 65, 85, 0.4)" },
-                    ticks: { color: "#94a3b8" }
-                },
-                y: {
-                    title: { display: true, text: "Harga Listing (Rp)", color: "#94a3b8" },
-                    grid: { color: "rgba(51, 65, 85, 0.4)" },
-                    ticks: {
-                        color: "#94a3b8",
-                        callback: function (val) {
-                            return (val / 1000000).toFixed(0) + " Jt";
-                        }
-                    }
-                }
-            }
-        }
-    });
-}
-
-function updateScatterChartData(laptops) {
-    if (!GamerGearState.charts.scatterChart || !laptops || laptops.length === 0) return;
-
-    const points = laptops.map(lap => ({
-        x: lap.tier_performa || 2.5,
-        y: lap.harga_listing,
-        name: lap.nama
-    }));
-
-    GamerGearState.charts.scatterChart.data.datasets[0].data = points;
-    GamerGearState.charts.scatterChart.update();
-}
-
-async function loadSentimentOverviewChart() {
-    const ctx = document.getElementById("chart-sentiment-overview");
-    if (!ctx) return;
-
-    try {
-        const response = await fetch("/api/sentiment/overview");
-        const data = await response.json();
-
-        if (response.ok && data.success) {
-            const aspekData = data.aspek || [];
-            const labels = aspekData.map(a => a.nama_aspek.toUpperCase());
-            const positifData = aspekData.map(a => a.positif);
-            const netralData = aspekData.map(a => a.netral);
-            const negatifData = aspekData.map(a => a.negatif);
-
-            if (GamerGearState.charts.sentimentChart) {
-                GamerGearState.charts.sentimentChart.destroy();
-            }
-
-            GamerGearState.charts.sentimentChart = new Chart(ctx, {
-                type: "bar",
-                data: {
-                    labels: labels.length > 0 ? labels : ["UMUM"],
-                    datasets: [
-                        {
-                            label: "Positif",
-                            data: positifData.length > 0 ? positifData : [data.ringkasan_sentimen.positif],
-                            backgroundColor: "rgba(16, 185, 129, 0.8)",
-                            borderRadius: 6
-                        },
-                        {
-                            label: "Netral",
-                            data: netralData.length > 0 ? netralData : [data.ringkasan_sentimen.netral],
-                            backgroundColor: "rgba(148, 163, 184, 0.6)",
-                            borderRadius: 6
-                        },
-                        {
-                            label: "Negatif",
-                            data: negatifData.length > 0 ? negatifData : [data.ringkasan_sentimen.negatif],
-                            backgroundColor: "rgba(244, 63, 94, 0.8)",
-                            borderRadius: 6
-                        }
-                    ]
-                },
-                options: {
-                    indexAxis: "y",
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: {
-                        legend: {
-                            labels: { color: "#cbd5e1", font: { size: 12 } }
-                        },
-                        tooltip: {
-                            backgroundColor: "rgba(15, 23, 42, 0.95)",
-                            borderColor: "#334155",
-                            borderWidth: 1
-                        }
-                    },
-                    scales: {
-                        x: {
-                            stacked: true,
-                            grid: { color: "rgba(51, 65, 85, 0.4)" },
-                            ticks: { color: "#94a3b8" }
-                        },
-                        y: {
-                            stacked: true,
-                            grid: { display: false },
-                            ticks: { color: "#e2e8f0", font: { weight: "bold" } }
-                        }
-                    }
-                }
-            });
-        }
-    } catch (err) {
-        console.error("Gagal memuat chart sentimen:", err);
-    }
-}
-
-async function loadClusterChart() {
-    const ctx = document.getElementById("chart-clusters");
-    if (!ctx) return;
-
-    try {
-        const response = await fetch("/api/clusters");
-        const data = await response.json();
-
-        if (response.ok && data.success) {
-            const clusters = data.data || [];
-            const labels = clusters.map(c => c.label);
-            const counts = clusters.map(c => c.jumlah_ulasan);
-
-            if (GamerGearState.charts.clusterChart) {
-                GamerGearState.charts.clusterChart.destroy();
-            }
-
-            GamerGearState.charts.clusterChart = new Chart(ctx, {
-                type: "bar",
-                data: {
-                    labels: labels,
-                    datasets: [{
-                        label: "Jumlah Ulasan / Keluhan",
-                        data: counts,
-                        backgroundColor: [
-                            "rgba(99, 102, 241, 0.8)",
-                            "rgba(6, 182, 212, 0.8)",
-                            "rgba(245, 158, 11, 0.8)",
-                            "rgba(236, 72, 153, 0.8)"
-                        ],
-                        borderWidth: 1,
-                        borderColor: "rgba(255, 255, 255, 0.1)",
-                        borderRadius: 8
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: {
-                        legend: { display: false },
-                        tooltip: {
-                            backgroundColor: "rgba(15, 23, 42, 0.95)",
-                            borderColor: "#334155",
-                            borderWidth: 1,
-                            callbacks: {
-                                afterLabel: function (context) {
-                                    const cluster = clusters[context.dataIndex];
-                                    return cluster && cluster.kata_kunci ? `Kata Kunci: ${cluster.kata_kunci.slice(0, 4).join(", ")}` : '';
-                                }
-                            }
-                        }
-                    },
-                    scales: {
-                        x: {
-                            grid: { display: false },
-                            ticks: { color: "#cbd5e1", font: { size: 11 } }
-                        },
-                        y: {
-                            grid: { color: "rgba(51, 65, 85, 0.4)" },
-                            ticks: { color: "#94a3b8" }
-                        }
-                    }
-                }
-            });
-        }
-    } catch (err) {
-        console.error("Gagal memuat chart klaster:", err);
-    }
-}
-
-// =============================================================================
-// 8. Modal Detail Produk & Isu Ulasan (GET /api/sentiment/<id>)
+// 7. Modal Detail Produk & Isu Ulasan (GET /api/sentiment/<id>)
 // =============================================================================
 
 async function openProductDetail(productId) {
@@ -961,11 +776,6 @@ async function openProductDetail(productId) {
     if (topIssuesEl) topIssuesEl.innerHTML = "";
     if (keywordsEl) keywordsEl.innerHTML = "";
     if (examplesEl) examplesEl.innerHTML = "";
-    if (GamerGearState.charts.modalAspectChart) {
-        GamerGearState.charts.modalAspectChart.destroy();
-        GamerGearState.charts.modalAspectChart = null;
-    }
-
     // Cari laptop di cache katalog atau fetch
     let laptop = GamerGearState.catalogLaptops.find(l => l.id === productId);
 
@@ -1018,7 +828,6 @@ async function openProductDetail(productId) {
             }
 
             renderModalSentimentSource(sentData);
-            renderModalSentimentChart(sentData);
             renderComplaintSummary(sentData);
             renderModalIssueTags(sentData);
         } else {
@@ -1050,52 +859,6 @@ function renderModalSentimentSource(sentData) {
         || String(rawSeries).replace(/\b\w/g, letter => letter.toUpperCase());
     sourceEl.classList.add("bg-cyan-950/50", "border-cyan-700/70", "text-cyan-200");
     sourceEl.textContent = `Analisis Spesifik Seri ${series} — Berdasarkan ${sentData.total_ulasan || 0} ulasan pengguna`;
-}
-
-function renderModalSentimentChart(sentData) {
-    const canvas = document.getElementById("chart-modal-sentiment");
-    if (!canvas || typeof Chart === "undefined") return;
-
-    const aspectData = sentData.sentiment_by_aspect || [];
-    const labels = aspectData.map(aspect => String(aspect.aspek || "Umum").toUpperCase());
-    const datasets = [
-        { label: "Positif", key: "positif", color: "rgba(16, 185, 129, 0.8)" },
-        { label: "Netral", key: "netral", color: "rgba(148, 163, 184, 0.65)" },
-        { label: "Negatif", key: "negatif", color: "rgba(244, 63, 94, 0.8)" }
-    ];
-
-    GamerGearState.charts.modalAspectChart = new Chart(canvas, {
-        type: "bar",
-        data: {
-            labels: labels.length ? labels : ["BELUM ADA DATA"],
-            datasets: datasets.map(dataset => ({
-                label: dataset.label,
-                data: aspectData.length ? aspectData.map(aspect => aspect[dataset.key] || 0) : [0],
-                backgroundColor: dataset.color,
-                borderRadius: 5
-            }))
-        },
-        options: {
-            indexAxis: "y",
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-                legend: { labels: { color: "#cbd5e1", boxWidth: 10, font: { size: 10 } } }
-            },
-            scales: {
-                x: {
-                    stacked: true,
-                    grid: { color: "rgba(51, 65, 85, 0.4)" },
-                    ticks: { color: "#94a3b8", precision: 0 }
-                },
-                y: {
-                    stacked: true,
-                    grid: { display: false },
-                    ticks: { color: "#e2e8f0", font: { size: 10 } }
-                }
-            }
-        }
-    });
 }
 
 function renderComplaintSummary(sentData) {
@@ -1163,15 +926,11 @@ function renderModalIssueTags(sentData) {
 function closeProductDetail() {
     const modal = document.getElementById("product-detail-modal");
     if (modal) modal.classList.add("hidden");
-    if (GamerGearState.charts.modalAspectChart) {
-        GamerGearState.charts.modalAspectChart.destroy();
-        GamerGearState.charts.modalAspectChart = null;
-    }
     document.body.classList.remove("overflow-hidden");
 }
 
 // =============================================================================
-// 9. Modal Wishlist & Komparasi Antar Laptop (GET /api/compare?ids=...)
+// 8. Modal Wishlist & Komparasi Antar Laptop (GET /api/compare?ids=...)
 // =============================================================================
 
 async function openWishlistModal() {
@@ -1356,7 +1115,7 @@ async function renderWishlistModal() {
 }
 
 // =============================================================================
-// 10. Floating Chatbot "Spec Advisor" (POST /api/chat)
+// 9. Floating Chatbot "Spec Advisor" (POST /api/chat)
 // =============================================================================
 
 function toggleChatWidget() {
@@ -1519,7 +1278,7 @@ function formatChatMarkdown(text) {
 }
 
 // =============================================================================
-// 10.5 Custom R-Dropdown Component Engine (GamerGear Dark Slate & Cyan Theme)
+// 9.5 Custom R-Dropdown Component Engine (GamerGear Dark Slate & Cyan Theme)
 // =============================================================================
 
 function positionDropdownPanel(panel, anchor) {
@@ -1773,7 +1532,7 @@ function initAllCustomDropdowns() {
 }
 
 // =============================================================================
-// 11. Event Listeners & Bootstrapping
+// 10. Event Listeners & Bootstrapping
 // =============================================================================
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -1808,16 +1567,13 @@ document.addEventListener("DOMContentLoaded", () => {
     // 4. Muat Katalog Laptop Default
     loadCatalog();
 
-    // 5. Inisialisasi Grafik Analitik Pasar
-    initMarketAnalytics();
-
-    // 6. Daftarkan Event Listener Form Cek Game
+    // 5. Daftarkan Event Listener Form Cek Game
     const gameForm = document.getElementById("form-check-game");
     if (gameForm) {
         gameForm.addEventListener("submit", handleGameCheck);
     }
 
-    // 7. Daftarkan Event Listener Filter Katalog
+    // 6. Daftarkan Event Listener Filter Katalog
     const btnApplyFilter = document.getElementById("btn-apply-filter");
     if (btnApplyFilter) {
         btnApplyFilter.addEventListener("click", () => loadCatalog(true));
@@ -1847,13 +1603,13 @@ document.addEventListener("DOMContentLoaded", () => {
         ramSelect.addEventListener("change", () => loadCatalog(true));
     }
 
-    // 8. Daftarkan Event Listener Form Prediksi Harga
+    // 7. Daftarkan Event Listener Form Prediksi Harga
     const predictForm = document.getElementById("form-predict-price");
     if (predictForm) {
         predictForm.addEventListener("submit", handlePredictPrice);
     }
 
-    // 9. Daftarkan Event Listener Chatbot
+    // 8. Daftarkan Event Listener Chatbot
     const chatForm = document.getElementById("chat-form");
     if (chatForm) {
         chatForm.addEventListener("submit", handleSendMessage);
