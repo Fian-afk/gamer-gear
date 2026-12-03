@@ -46,3 +46,11 @@ desktop.ini
 
 # Machine Learning Models
 models/
+
+# ===================================
+# TEST FILES
+# ===================================
+generate_notebook.py
+generate_review_notebook.py
+preprocessing_preview.py
+test_prep.py
